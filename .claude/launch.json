@@ -9,8 +9,9 @@
     },
     {
       "name": "fmea-api",
-      "runtimeExecutable": "python",
+      "runtimeExecutable": "python3",
       "runtimeArgs": ["-m", "uvicorn", "api.main:app", "--port", "8000"],
+      "env": { "FMEA_COOKIE_SECURE": "0" },
       "port": 8000
     },
     {
