@@ -65,6 +65,18 @@ From `docs/SYSTEM-DESIGN-REVIEW-2026-11.md` (gaps G1-G12, evidence and reasons t
 | 10 | B-068 | Outcome signal from human decisions; triage-acceptance metric (G9) | P2 (metric P1) | **yes** (extends ADR-005) | B-061 | M |
 | 11 | B-066 | Move JSON state into the database (G4) | P2 | no | B-062 | S-M |
 | 12 | B-069 | Remove the legacy Streamlit app from what ships (G12) | P2 | no | none | S |
+| 13 | B-070 — *added 2026-12-02* | Explicit timeout and retry policy on every model call | P1 (before B-060) | no | none | S |
+| 14 | B-071 — *added 2026-12-02* | Scan stage checkpoints and resume | P1 (after B-060) | **yes** | B-060 | M |
+| 15 | B-072 — *added 2026-12-02* | In-run divergence checks on each agent's output | P2 | no | B-060, B-070 | M |
+
+| 16 | B-073 — *added 2026-12-02, ADR-036 accepted 2026-12-04* | Model-call record and replay for development and tests | P1 (first of this group) | **yes** | none | M |
+| 17 | B-074 — *added 2026-12-02* | Parallel batches within each scan stage | P1 | no | B-070 | M |
+| 18 | B-075 — *added 2026-12-02* | Pull-request fast path with a wall-clock budget | P1 | no | B-074 | M |
+| 19 | B-076 — *added 2026-12-02* | Incremental scans: reuse stage output of unchanged batches | P2 | **yes** | B-071 | M |
+| 20 | B-077 — *added 2026-12-02* | Cut model output per stage: terse formats and a faster model for mechanical stages | P2 | **yes** | B-046, B-052 | M |
+| 21 | B-078 — *added 2026-12-02* | Show findings as each batch finishes | P2 | no | B-074 | S |
+
+B-060 also takes the atomic end-of-scan commit (added 2026-12-02, see its scope). Suggested order for the reliability and speed items: B-073, B-070, B-074, B-060, B-075, B-071, then B-076; B-072 feeds B-067; B-077 and B-078 after the P1 items. The engineer sets the final order.
 
 B-061 comes before B-016, B-049 and B-011, because those publish finding references to external systems.
 
@@ -448,10 +460,11 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 **Why:** a scan runs inside the SSE request (`api/routers/scan.py`, `api/routers/github.py`) on the default thread pool; its UI id is a process counter (`api/store.py`) unrelated to the database id; no queue, no cancel, no record of a running scan. A dropped connection hides a result that is still being paid for; a restart loses it; PR-check volume has no backpressure. Design review G1.
 
-**Scope:** ADR; `scan_jobs` table (state, owner, project, started, finished, cost so far, error); bounded worker pool with a per-install concurrency limit; the stream reads the job; one database id everywhere; `GET /api/scans/{id}` and cancel; `scan_store` and the counters retired.
+**Scope:** ADR; `scan_jobs` table (state, owner, project, started, finished, cost so far, error); bounded worker pool with a per-install concurrency limit; the stream reads the job; one database id everywhere; `GET /api/scans/{id}` and cancel; `scan_store` and the counters retired. *Added 2026-12-02:* the end-of-scan persistence (scan row, eval, scenario registry, lifecycle) becomes one transaction that fails the job loudly; today these are separate writes and some sit inside `except: pass` (`workflows/fmea_pipeline.py`, registry block).
 
 **Acceptance criteria:**
 - [ ] ADR accepted
+- [ ] A failure injected into any final write leaves no scan row, registry change or lifecycle change, and the job is `failed` with the stage named (test)
 - [ ] Closing the stream mid-scan does not stop the scan; reopening shows progress and the result (test)
 - [ ] With the limit at N, scan N+1 waits in `queued` and starts when one finishes (test)
 - [ ] A restart marks running jobs `failed` with a plain reason; no result is attributed to the wrong id (test)
@@ -577,6 +590,142 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Acceptance criteria:**
 - [ ] `streamlit` is not installed in the image (test on the built image's package list)
 - [ ] Full test suite green
+
+---
+
+### B-070 · Explicit Timeout and Retry Policy on Every Model Call `[ ]` APPROVED 2026-12-02 — P1
+
+**Why:** the main model client is built with the OpenAI SDK defaults (`core/llm.py`); the code sets no timeout or retry policy of its own (only the key check in `core/providers.py` does). One transient provider error late in a scan, after minutes of paid work, fails the whole scan. Found while analysing the 2026-12-02 scan failures; reliability review with the engineer.
+
+**Scope:** one place that sets timeout, a bounded number of retries with backoff and jitter for rate-limit, timeout, connection and 5xx errors, and a clear final error naming the stage; retries counted in telemetry and in the spend tracker; no retry for authentication, content-policy or budget errors.
+
+**Acceptance criteria:**
+- [ ] A fake model failing twice with a transient error and then succeeding completes the stage (test)
+- [ ] A fake model that always fails raises one error after the configured attempts, naming the stage (test)
+- [ ] Authentication, provider-block and budget errors are not retried (test)
+- [ ] Every retry appears in telemetry and in the scan's spend (test)
+
+---
+
+### B-071 · Scan Stage Checkpoints and Resume `[ ]` APPROVED 2026-12-02 — P1, *ADR first*
+
+**Why:** a scan keeps every stage's output in memory and writes to the database only at the end (`workflows/fmea_pipeline.py`). A failure after surveyor and saboteur loses that paid work: the 2026-12-02 scan that was cut off lost 833 s of surveyor and saboteur output (telemetry run `db31dde4`). B-060 as approved records the failure but does not resume.
+
+**Scope:** ADR (run state kept apart from committed results; resume only on identical inputs; what is kept and for how long); a job-scoped table of stage outputs keyed by job, stage, batch or chunk, and a hash of the inputs (code fingerprint, model, scope, locked scenarios, discovery mode); the pipeline skips a stage whose output exists; per-finding checkpoints only where the loop is per finding (SRE); the scenario registry is written only at the end; the job records "resumed from stage X, attempt N". Single model calls (the saboteur's list) are not checkpointed item by item.
+
+**Acceptance criteria:**
+- [ ] ADR accepted
+- [ ] A scan failed after surveyor and during saboteur resumes: surveyor is not called again; saboteur runs again (test with a fake model and call counts)
+- [ ] A resumed scan whose code, model, scope or locked scenarios changed starts from the beginning (test)
+- [ ] A resumed scan that finishes gives the same findings as an uninterrupted run on a deterministic fake model (test)
+- [ ] Resuming twice does not duplicate findings or scan rows (test)
+- [ ] The scenario registry and lifecycle are unchanged until the final commit (test)
+- [ ] Stage outputs are removed after the retention period and with the source (test)
+
+---
+
+### B-072 · In-Run Divergence Checks on Each Agent's Output `[ ]` APPROVED 2026-12-02 — P2
+
+**Why:** drift is compared once, after a run, on aggregate evaluation scores (`memory/eval_store.py`); `agent_span` records time and tokens per agent (`core/telemetry.py`) but nothing is checked as a stage finishes, and nothing shows a running scan's stages. Whether an agent is diverging (invalid or repaired output, truncated, invented citations, far more or fewer findings than usual) is found only afterwards, if at all. Reliability review with the engineer.
+
+**Scope:** after each stage, cheap checks: output valid against its schema and how much coercion was needed (`core/llm_coercion.py`), response truncated, finding count against the project's history, cited lines exist in the scanned code, tokens and duration against the baseline for that stage and model; results recorded per stage on the job and shown on the scan's progress and in B-067's operations page as warnings, never as failures; thresholds in settings.
+
+**Acceptance criteria:**
+- [ ] A fake model returning invalid JSON that needs repair records a warning on its stage (test)
+- [ ] A truncated response records a warning (test)
+- [ ] A finding citing a line outside the file records a warning (test)
+- [ ] A stage whose duration or tokens exceed the baseline by the set factor records a warning (test)
+- [ ] The warnings appear on the job and in the progress stream; a scan with warnings still completes (test)
+
+---
+
+### B-073 · Model-Call Record and Replay for Development and Tests `[ ]` APPROVED 2026-12-04 — P1, *ADR first; [ADR-036](decisions/ADR-036-model-call-record-and-replay.md) Accepted 2026-12-04, ready to build*
+
+**Why:** developing the scan pipeline (parallel batches, retries, checkpoints, the pull-request path) needs many full scans of a large repository. The 2026-12-02 scan took about 25 minutes and its four recorded stages cost about USD 0.69 (telemetry run `04341c2c`); the main cost of each development run is the wait, plus model output that differs from run to run, so results cannot be compared. Nothing records or replays model calls today; `benchmarks/run.py` stores final findings only.
+
+**Scope:** ADR (options: record and replay at `call_llm`, a hand-written fake model, an HTTP-level recorder, live calls on a small model); a mode setting (live, record, replay); recordings keyed by a hash of model, prompt, token limit and reasoning settings, never by call order, so parallel batches replay correctly; a recording stores the reply, token usage, finish reason and the original duration, not the prompt (it contains the scanned code); in replay a missing recording is an error naming the stage, never a silent live call; replayed duration is simulated at a configurable scale so timing and parallelism work can be measured; one pinned repository (commit SHA) with a stored snapshot and one recorded scan; the ADR decides whether chat calls and embeddings are covered.
+
+**Acceptance criteria:**
+- [x] ADR accepted (ADR-036, 2026-12-04)
+- [ ] Replaying the recorded scan makes zero network calls and gives the same findings as the recorded run (test with the network blocked)
+- [ ] A changed prompt in replay mode fails with an error naming the stage and makes no live call (test)
+- [ ] Replay is correct with calls issued in a different order and in parallel (test)
+- [ ] Token usage and spend of a replayed scan equal the recorded run (test)
+- [ ] With simulated latency set, the replay's duration follows the recorded durations at the chosen scale (test)
+- [ ] A recording file contains no API key, no prompt text and no source code (test with planted secrets)
+
+---
+
+### B-074 · Parallel Batches Within Each Scan Stage `[ ]` APPROVED 2026-12-02 — P1
+
+**Why:** surveyor, saboteur and controls loop over the code batches one at a time (`workflows/fmea_pipeline.py`); each batch call depends only on its own code and shared read-only inputs, so a stage takes the sum of its batches. Telemetry for the 2026-12-02 scan: 210 s, 588 s and 585 s for those three stages. Model output speed is about 70 tokens per second in all three, so time follows output size.
+
+**Scope:** the batch calls of a stage run together under a concurrency limit (setting, default 3 to 4), results collected in batch order so merging is unchanged; the scan's usage counters and spend tracker work across the worker threads (`contextvars.copy_context()`, see `core/llm.py`); the chunk loops of root cause, actuary and validator may follow if measured to matter. The stage order and the merge steps stay sequential.
+
+**Acceptance criteria:**
+- [ ] With a fake model of fixed latency and 5 batches, a stage takes no more than 1.3 times the slowest batch (test)
+- [ ] Findings, order and scores are identical to the sequential run on the recorded scan (B-073 replay, or a deterministic fake model)
+- [ ] The number of calls in flight never exceeds the limit (test)
+- [ ] Call counts, tokens and spend equal the sequential run (test)
+- [ ] With a spend ceiling, the overshoot is at most the concurrency limit in calls (test)
+- [ ] A transient error in one batch is retried (B-070) without repeating the finished batches (test)
+
+---
+
+### B-075 · Pull-Request Fast Path with a Wall-Clock Budget `[ ]` APPROVED 2026-12-02 — P1
+
+**Why:** a check that runs for 20 minutes will not be used in CI. The pull-request check has a spend limit only (`core/pr_check.py`) and runs the full pipeline on the whole checkout.
+
+**Scope:** a time budget per check (setting) that stops starting new model calls when reached and returns what is finished, saying what was not examined; the fast path examines the changed files and their direct dependents (using `core/code_index.py` or the component map, to be chosen in the item), runs surveyor and saboteur, and skips controls, root cause, SRE and validator; the full scan on the main branch (scheduled or on merge) keeps the full detail; the comment says which depth ran.
+
+**Acceptance criteria:**
+- [ ] With the time budget reached, the check returns a verdict on what was examined and names what was not (test with a fake slow model)
+- [ ] A change to one file examines that file and its direct dependents only (test on a fixture repository)
+- [ ] The fast path makes no controls, root-cause, SRE or validator calls (test with call counts)
+- [ ] The comment states the depth and what was skipped (test)
+- [ ] On the recorded repository with a one-file change, the check finishes within the budget set for it (measured with B-073 simulated latency, number agreed with the engineer)
+
+---
+
+### B-076 · Incremental Scans: Reuse Stage Output of Unchanged Batches `[ ]` APPROVED 2026-12-02 — P2, *ADR first*
+
+**Why:** a rescan after a small change repeats the surveyor and saboteur work for every unchanged batch. The stage outputs saved for resume (B-071) can serve as a cache keyed by the hash of each batch's input. Risk: a change in one file can alter findings in files that did not change.
+
+**Scope:** ADR (cache key, dependency-aware invalidation, when to force a full scan); a batch whose code, settings and locked scenarios are unchanged reuses its stored output; a changed file invalidates its batch and the batches holding files that depend on it; a scheduled full scan bounds how stale reused output can get.
+
+**Acceptance criteria:**
+- [ ] ADR accepted
+- [ ] A rescan with one changed file calls the model only for the batches that hold it or depend on it (test with call counts)
+- [ ] On a fixture where one change affects another file's finding, the incremental result equals the full scan's (test)
+- [ ] Changing the model, scope or locked scenarios reuses nothing (test)
+- [ ] The result shows which batches were reused (test)
+
+---
+
+### B-077 · Cut Model Output per Stage: Terse Formats and a Faster Model for Mechanical Stages `[ ]` APPROVED 2026-12-02 — P2, *ADR first*
+
+**Why:** stage time follows output tokens (about 70 per second): controls wrote 41k tokens in 585 s, saboteur 42k in 588 s. Smaller models write faster and mechanical stages (controls, root cause, validator) may not need the largest model. The risk is lower quality, so it is measured, not assumed.
+
+**Scope:** ADR (which stages, which models, the quality bar); output formats trimmed to the fields the next stage and the UI use; a model setting per stage with the current model as default; measured on the benchmark (B-046) and the recorded scan.
+
+**Acceptance criteria:**
+- [ ] ADR accepted
+- [ ] Output tokens of the changed stages fall by the target set in the ADR (measured on the recorded repository)
+- [ ] The benchmark score is not worse than the baseline by more than the margin set in the ADR (benchmark run)
+- [ ] With no per-stage model set, behaviour is unchanged (test)
+
+---
+
+### B-078 · Show Findings as Each Batch Finishes `[ ]` APPROVED 2026-12-02 — P2
+
+**Why:** even a faster scan is a wait; the first findings exist after the first batches finish but are shown only at the end.
+
+**Scope:** after each batch's saboteur result the progress stream sends the findings so far, marked as preliminary; the final result replaces them; no change to what is stored.
+
+**Acceptance criteria:**
+- [ ] The stream carries preliminary findings after the first batch finishes and before the scan ends (test with a fake model)
+- [ ] The final result and what is stored are identical to a scan without preliminary events (test)
+- [ ] Preliminary findings are marked as such in the UI (UI test)
 
 ---
 
