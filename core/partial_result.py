@@ -15,7 +15,7 @@ from core.models import ControlAssessment, FailureMode, RemediationPlan, RiskSco
 from core.providers import provider_for_model
 
 # The pipeline's stages in order: the one list used by the pipeline's progress announcements and by `stages_not_run`.
-STAGES = ["paths", "surveyor", "saboteur", "controls", "root_cause", "actuary", "sre", "validator", "llm_judge", "registry", "eval"]
+STAGES = ["paths", "surveyor", "saboteur", "controls", "root_cause", "crypto", "actuary", "sre", "validator", "llm_judge", "registry", "eval"]
 _FINDING_LISTS = ("failures", "controls", "risks", "root_causes", "remediations", "validations")
 
 
@@ -76,7 +76,7 @@ def build(exc: BaseException, progress: ScanProgress, code: str, scope: dict | N
         "workspace": workspace, "workspace_id": local.get("workspace_id"), "db_scan_id": None, "fingerprint": "",
         "from_cache": False, "registry_locked": False, "new_scenarios": [], "lifecycle_changes": {}, "fix_candidates": [],
         "scope": scope, "batches": local.get("parts") or 1, "discovery": local.get("discovery") or {"mode": "scenarios"},
-        "crypto_inventory": crypto_scan.scan_for_pipeline(code, scope, None, False),
+        "crypto_inventory": crypto_scan.scan_for_pipeline(code, scope, None, False, local.get("crypto_extra")),
         "model_replies_cut": get_salvage_count(), "model": get_model_name(), "provider": provider_for_model(get_model_name()),
         "remediation_limit": {"limit": 0, "skipped": []},
         "budget_reached": True, "budget_message": str(exc), "stages_not_run": progress.stages_not_run(),

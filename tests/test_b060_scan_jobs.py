@@ -295,3 +295,21 @@ def test_a_finished_jobs_copy_of_the_code_follows_source_retention(monkeypatch):
     second = scan_jobs.submit("scan", lambda j, p: ({"failures": []}, None), source="more code")
     second.future.result(5)
     assert store.get(second.job_id)["source_text"] is None          # retention 0: never kept
+
+
+def test_a_cancel_during_the_crypto_stage_stops_its_model_call_and_the_scan(monkeypatch, tmp_path):
+    h = Harness(monkeypatch, tmp_path)
+    client = FakeClient()
+    monkeypatch.setattr(llm, "_get_client", lambda pid: client)
+    monkeypatch.setattr(pipeline.crypto_stage, "run", lambda code, scope: llm.call_llm("the crypto context pass prompt"))
+    def body(job_id, on_progress):
+        def progress(stage):
+            on_progress(stage)
+            if stage == "crypto":
+                scan_jobs.cancel(job_id)              # a person pressed cancel as the crypto stage began
+        return h.scan([failure("Existing finding")], on_progress=progress), None
+    handle = scan_jobs.submit("scan", body)
+    with pytest.raises(job_context.ScanCancelled):
+        handle.future.result(10)
+    assert client.calls == 0 and state(handle.job_id) == "cancelled"
+    assert store.get(handle.job_id)["error_stage"] == "crypto"

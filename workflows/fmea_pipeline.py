@@ -13,7 +13,7 @@ from agents.scenario_linkage import run_scenario_linkage
 from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
-from core import budget, crypto_scan, partial_result
+from core import budget, crypto_scan, crypto_stage, partial_result
 from core.job_context import ScanCommitError
 from core.partial_result import ScanProgress
 from core.line_numbers import number_lines
@@ -296,6 +296,11 @@ def _run_fmea(
         imported_summary = {"added": imported_summary["added"] - dropped, "merged": imported_summary["merged"] + dropped}
     domains = {rc.failure_mode: rc.primary for rc in root_causes if rc.primary != "unclassified"}
 
+    progress.enter("crypto")
+    with agent_span("crypto"):
+        crypto_extra = crypto_stage.run(code, scope)             # B-080 phase 2: model context and vulnerability lookup; the inventory is built below
+    progress.record(crypto_extra=crypto_extra)
+
     # Finding ids (B-061, B-089): each finding takes its registry row's id before scoring, so locked scores pair by id, not
     # name, and a finding matched by its code quote takes the row's canonical name. An id a model wrote is never trusted.
     fids = match_finding_ids(workspace_id or 0, [(f.failure_mode, finding_identity(f.evidence), "") for f in failures], locked)
@@ -498,7 +503,7 @@ def _run_fmea(
         "scope": scope,                    # B-033: what was examined and what was not
         "batches": len(parts),             # B-028 phase 0: passes over the code
         "discovery": discovery_report,     # B-028 phase B: how the findings were found, what was verified, what was not hunted
-        "crypto_inventory": crypto_scan.scan_for_pipeline(code, scope, workspace_id, persist),   # B-080 phase 1: deterministic, no model
+        "crypto_inventory": crypto_scan.scan_for_pipeline(code, scope, workspace_id, persist, crypto_extra),   # B-080 phase 1: deterministic, no model
         "model_replies_cut": get_salvage_count(),   # B-046: model answers used only in part; findings after the break were lost
         "model": get_model_name(),         # B-040: the model that produced this result (never switched silently)
         "provider": provider_for_model(get_model_name()),

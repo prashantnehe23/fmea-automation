@@ -18,6 +18,7 @@ COPY api/ api/
 COPY core/ core/
 COPY memory/ memory/
 COPY workflows/ workflows/
+COPY docs/ontology/ docs/ontology/
 COPY --from=web /web/dist/ static/
 RUN useradd --system --uid 10001 fmea && mkdir /data && chown fmea /data
 USER fmea

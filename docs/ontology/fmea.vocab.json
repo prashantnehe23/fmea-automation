@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "namespace": "urn:fmea:",
   "classes": [
     "Project", "Workspace", "Component", "CodeLocation", "TrustBoundary", "DataStore", "Secret",
@@ -17,6 +17,9 @@
     "lifecycle_state": {"source": "lifecycle_states", "adr": "ADR-019"},
     "crypto_purpose": {"adr": "ADR-038", "values": ["encryption", "hash", "kdf", "key-exchange", "key-material", "rng", "signature", "tls"]},
     "crypto_source": {"adr": "ADR-038", "values": ["code", "dependency"]},
+    "data_lifetime": {"adr": "ADR-038", "values": ["long", "medium", "short"]},
+    "exposure": {"adr": "ADR-038", "values": ["internal", "internet", "offline", "unknown"]},
+    "yes_no": {"adr": "ADR-038", "values": ["no", "yes"]},
     "standard_status": {"adr": "ADR-038", "values": ["PQC-native", "approved-classical", "deprecated", "legacy-classical", "transitional-hybrid"]},
     "precondition_effect": {
       "provisional": true,
@@ -58,7 +61,10 @@
     "source": {"domain": ["CryptoAsset"], "range": "vocab:crypto_source"},
     "standardStatus": {"domain": ["Algorithm", "CryptoAsset"], "range": "vocab:standard_status"},
     "cites": {"domain": ["Algorithm", "CryptoAsset"], "range": "string"},
-    "library": {"domain": ["CryptoAsset"], "range": "string"}
+    "library": {"domain": ["CryptoAsset"], "range": "string"},
+    "dataLifetime": {"domain": ["CryptoAsset"], "range": "vocab:data_lifetime", "source": "model context pass (B-080 phase 2)"},
+    "exposure": {"domain": ["CryptoAsset"], "range": "vocab:exposure", "source": "model context pass (B-080 phase 2)"},
+    "securityRelevant": {"domain": ["CryptoAsset"], "range": "vocab:yes_no", "source": "model context pass (B-080 phase 2)"}
   },
   "mappings": {
     "sarif": {
