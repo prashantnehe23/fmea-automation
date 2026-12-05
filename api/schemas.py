@@ -37,6 +37,7 @@ class ProjectPatch(BaseModel):
     repo_url: str | None = None
     business_tier: str | None = None
     user_type: str | None = None
+    customer_learning: bool | None = None
 
 
 class ModelPatch(BaseModel):

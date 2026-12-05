@@ -160,6 +160,8 @@ async def patch_project(project_id: int, body: ProjectPatch):
         kwargs["business_tier"] = body.business_tier
     if "user_type" in body.model_fields_set:
         kwargs["user_type"] = body.user_type
+    if "customer_learning" in body.model_fields_set and body.customer_learning is not None:
+        kwargs["customer_learning"] = body.customer_learning
     if kwargs:
         db.update_project(project_id, **kwargs)
     return {"updated": True, "id": project_id}

@@ -81,6 +81,8 @@ async def startup() -> None:
     from core.secrets import encrypt_stored_keys
     from core.retention import purge_now, start_background_purge
     from core.auth import bootstrap_admin_from_env
+    from core.llm_replay import check_mode
+    check_mode()                                # refuses record mode without FMEA_LLM_ALLOW_RECORD=1 (B-092)
     bootstrap_admin_from_env()
     encrypt_stored_keys()                       # raises with a clear message if FMEA_SECRET_KEY is invalid
     try:
@@ -95,7 +97,7 @@ async def startup() -> None:
 async def health():
     """Liveness and readiness: version, database status and how provider keys are stored (B-042)."""
     import memory.db as db
-    from core.secrets import key_storage, undecryptable_providers
+    from core.secrets import key_storage, plaintext_keys, plaintext_message, undecryptable_providers
     try:
         conn = db.get_db()
         try:
@@ -107,7 +109,8 @@ async def health():
         database = "error"
     body = {"status": "ok" if database == "ok" else "degraded", "version": APP_VERSION,
             "database": database, "key_storage": key_storage(),
-            "undecryptable_keys": undecryptable_providers()}
+            "undecryptable_keys": undecryptable_providers(), "plaintext_keys": plaintext_keys()}
+    body["key_storage_message"] = plaintext_message(body["plaintext_keys"])
     return JSONResponse(body, status_code=200 if database == "ok" else 503)
 
 

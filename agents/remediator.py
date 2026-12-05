@@ -18,7 +18,7 @@ import re
 
 from core import budget
 from core.actions import plan_actions
-from core.untrusted import model_data_block
+from core.untrusted import code_block, model_data_block
 from core.llm import call_llm, extract_json_text
 from core.models import FailureMode, RemediationPlan, RemediationResult, RiskScore
 
@@ -76,9 +76,7 @@ You are a senior security engineer implementing a fix for a known vulnerability.
 {model_data_block('chosen_fixes', top_fixes)}
 
 === RELEVANT CODE SECTION ===
-```python
-{relevant}
-```
+{code_block('code', relevant)}
 
 === TASK ===
 Implement the highest-priority fix from the list above.

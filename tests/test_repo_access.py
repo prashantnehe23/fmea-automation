@@ -423,8 +423,9 @@ def test_repository_urls_with_odd_owner_repo_or_branch_are_refused():
 def test_repository_tokens_are_encrypted_when_a_secret_key_appears_later_and_flagged_when_unreadable(env, monkeypatch):
     from cryptography.fernet import Fernet
     from core import secrets as vault
+    from core import settings
     monkeypatch.delenv("FMEA_SECRET_KEY")
-    repo_credentials.set_token("acme", TOKEN)                         # saved as plain text
+    settings.set_setting("repo_credentials", {"github": {"acme": TOKEN}})      # as saved before B-090, which now refuses to store it
     assert TOKEN in (env / "settings.json").read_text(encoding="utf-8")
     monkeypatch.setenv("FMEA_SECRET_KEY", SECRET)
     vault.encrypt_stored_keys()

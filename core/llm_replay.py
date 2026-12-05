@@ -36,6 +36,21 @@ _misses_var: contextvars.ContextVar[list | None] = contextvars.ContextVar("fmea_
 _fault_calls = 0                   # B-070: calls seen by the fault injector
 
 
+class RecordModeRefused(RuntimeError):
+    """FMEA_LLM_MODE=record without the development flag (B-092)."""
+
+
+RECORD_REFUSED = ("FMEA_LLM_MODE=record stores model replies on disk, and a reply can quote the scanned code. Recordings are "
+                  "made for development, from public repositories only. If that is what you are doing, set FMEA_LLM_ALLOW_RECORD=1; "
+                  "otherwise unset FMEA_LLM_MODE.")
+
+
+def check_mode() -> None:
+    """Refuse record mode unless the development flag is set. Called at start-up and before any call is recorded."""
+    if mode() == "record" and os.environ.get("FMEA_LLM_ALLOW_RECORD", "").strip() != "1":
+        raise RecordModeRefused(RECORD_REFUSED)
+
+
 def mode() -> str:
     return os.environ.get("FMEA_LLM_MODE", "live").strip().lower() or "live"
 
@@ -122,6 +137,7 @@ def _load() -> dict[str, dict]:
 
 
 def record_call(client, provider_id: str, kw: dict):
+    check_mode()
     started = time.perf_counter()
     response = client.chat.completions.create(**kw)
     duration = time.perf_counter() - started

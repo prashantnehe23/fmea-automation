@@ -525,6 +525,7 @@ function _mapProject(p) {
     repoUrl:      p.repo_url ?? null,
     businessTier: p.business_tier ?? 'Tier 1',
     userType:     p.user_type ?? 'external_customers',
+    customerLearning: p.customer_learning ?? true,    // B-092: on by default, a project opts out
     created_at:   p.created_at,
   };
 }
@@ -585,6 +586,7 @@ export async function updateProject(projectId, patch) {
   if ('repoUrl'      in patch) body.repo_url      = patch.repoUrl;
   if ('businessTier' in patch) body.business_tier = patch.businessTier;
   if ('userType'     in patch) body.user_type     = patch.userType;
+  if ('customerLearning' in patch) body.customer_learning = patch.customerLearning;
   const res = await apiFetch(`${BASE}/api/projects/${projectId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },

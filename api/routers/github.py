@@ -32,7 +32,7 @@ from core.untrusted import sanitize_text
 from core.github_fetcher import RepoAccessError, fetch_contents, fetch_readme, list_repo, scan_repo
 from core.estimate import estimate_scan
 from core.scan_scope import DEFAULT_MAX_BATCHES, MAX_BYTES, build_scan_input, plan_batches, summarise_manifest
-from core.workspace import WorkspaceContext
+from core.workspace import WorkspaceContext, with_project_learning
 from workflows.fmea_pipeline import run_fmea
 
 router = APIRouter()
@@ -135,6 +135,8 @@ async def github_scan(req: GithubScanRequest, request: Request):
             ),
             customer_learning=ws_in.customer_learning if ws_in else True,
         )
+
+        ws = with_project_learning(ws)
 
         # ── Stage 3: download code files ─────────────────────────────────────
         yield sse_event({

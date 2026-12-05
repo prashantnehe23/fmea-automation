@@ -12,7 +12,7 @@ import itertools
 from typing import Any
 
 from api.schemas import WorkspaceIn
-from core.workspace import WorkspaceContext
+from core.workspace import WorkspaceContext, with_project_learning
 
 # ── ID generators (reset on server restart — fine for a local tool) ──────────
 
@@ -37,7 +37,7 @@ remediation_store: dict[int, list[dict[str, Any]]] = {}
 
 def build_workspace(ws_in: WorkspaceIn) -> WorkspaceContext:
     """Convert a WorkspaceIn request model to a WorkspaceContext dataclass."""
-    return WorkspaceContext(
+    return with_project_learning(WorkspaceContext(
         customer=ws_in.customer,
         project=ws_in.project,
         function=ws_in.function,
@@ -45,4 +45,4 @@ def build_workspace(ws_in: WorkspaceIn) -> WorkspaceContext:
         user_type=ws_in.user_type,
         business_context=ws_in.business_context,
         customer_learning=ws_in.customer_learning,
-    )
+    ))

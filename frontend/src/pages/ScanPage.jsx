@@ -377,6 +377,7 @@ export default function ScanPage({
   liveScanId,
   onScanComplete,
   onUpdateProjectRepo,
+  onUpdateProjectLearning,
   settingsOpen,
   onOpenSettings,
   canDecideFindings,
@@ -631,6 +632,9 @@ export default function ScanPage({
             `Last scanned · rescan anytime`
           }
         />
+        {project && onUpdateProjectLearning && (
+          <LearningOption checked={project.customerLearning !== false} onChange={on => onUpdateProjectLearning(project.id, on)} />
+        )}
         {scenario === 'has-scan' && (
           <FindingChanges workspaceId={lastScan?.workspace_id} refreshKey={result?.db_scan_id ?? lastScan?.scanId} canDecide={canDecideFindings} />
         )}
@@ -885,6 +889,18 @@ export default function ScanPage({
 }
 
 // ── Code paste fallback panel ─────────────────────────────────────────────────
+
+function LearningOption({ checked, onChange }) {
+  return (
+    <label className="flex items-start gap-2 text-xs text-gray-600 mt-3">
+      <input type="checkbox" className="mt-0.5" checked={checked} onChange={e => onChange(e.target.checked)} />
+      <span>
+        Learn from this project's findings. Keeps finding names and attack chains for this project on this server and
+        feeds them into later scans of it. Turn off to stop and keep nothing new.
+      </span>
+    </label>
+  );
+}
 
 function DeepScanOption({ checked, onChange }) {
   return (

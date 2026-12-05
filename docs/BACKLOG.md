@@ -588,10 +588,12 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Scope:** no key or token is stored in plain text. Without a secret key, either refuse to store one with a plain message, or generate a key into the data directory with owner-only permissions (decide in design and report the choice). Existing plain-text keys are encrypted on first start with a key, or reported by health. Update `docs/CUSTOMER-DATA-FLOW.md` and `docs/THREAT-MODEL.md`.
 
 **Acceptance criteria:**
-- [ ] With no `FMEA_SECRET_KEY`, saving a provider key or repository token never writes it to disk in plain text (test)
-- [ ] An install with existing plain-text keys either migrates them encrypted or reports them in `/api/health`, and the user is told what to do (test)
-- [ ] The customer statement's "no key written in plain text" claim holds without conditions; its test is updated (test)
-- [ ] Report in `docs/harness/B-090/`
+- [x] With no `FMEA_SECRET_KEY`, saving a provider key or repository token never writes it to disk in plain text (test) — `tests/test_b090_no_plaintext_keys.py::test_without_a_secret_key_a_provider_key_is_refused_and_nothing_is_written`, `::test_without_a_secret_key_a_repository_token_is_refused_and_nothing_is_written`, `::test_the_routes_refuse_with_a_message_that_says_what_to_do`
+- [x] An install with existing plain-text keys either migrates them encrypted or reports them in `/api/health`, and the user is told what to do (test) — `::test_existing_plaintext_keys_are_reported_by_health_with_what_to_do`, `::test_existing_plaintext_keys_are_migrated_encrypted_when_a_secret_key_is_set`
+- [x] The customer statement's "no key written in plain text" claim holds without conditions; its test is updated (test) — C4 and C5 in `docs/CUSTOMER-DATA-FLOW.md` now cite the refusal tests; `tests/test_b065_threat_model.py` checks the citations
+- [x] Report in `docs/harness/B-090/`
+
+**Decision (design, 2026-12-05):** refuse rather than generate a key file. A generated key stored in the data directory next to the encrypted data protects almost nothing against anyone who can read that directory, adds a key-management surface, and hides the operator's responsibility; a refusal with a plain message is simple and honest. A key given as an environment variable still works without a secret key.
 
 ### B-091 · Scanned Code in Prompts Inside an Untrusted-Data Block `[ ]` APPROVED 2026-12-05 — P1 — *from the B-065 threat model, gap G-1*
 
@@ -600,10 +602,12 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Scope:** every agent prompt that carries scanned code wraps it in an untrusted-data block with a per-scan random delimiter that the code cannot close. Re-measure on the adversarial benchmark cases. This must land before the first real B-073 recording and before the B-059 proof run, because recordings key on the prompt text.
 
 **Acceptance criteria:**
-- [ ] Every prompt route that carries scanned code puts it only inside the delimited block; a planted closing delimiter in code cannot end the block (tests)
-- [ ] Adversarial benchmark cases (prompt injection in code) score no worse than before, with the numbers in the report (fake-model or replay run; live confirmation in B-059)
-- [ ] `docs/THREAT-MODEL.md` G-1 closed with its control and tests; the landing page wording is updated if it can now claim more
-- [ ] Report in `docs/harness/B-091/`
+- [x] Every prompt route that carries scanned code puts it only inside the delimited block; a planted closing delimiter in code cannot end the block (tests) — `tests/test_b091_code_in_blocks.py::test_scanned_code_reaches_every_prompt_only_inside_a_block_the_code_cannot_close` (9 routes), `::test_a_closing_line_planted_with_the_blocks_own_id_is_impossible_because_the_id_depends_on_the_code`
+- [x] Adversarial benchmark cases (prompt injection in code) score no worse than before, with the numbers in the report (fake-model or replay run; live confirmation in B-059) — offline, what can be measured is that the adversarial repository's injected lines reach the real surveyor and saboteur prompts only inside blocks (`::test_the_adversarial_benchmark_repository_reaches_the_prompts_only_inside_blocks`); a score needs a live model, so **the numbers are B-059's** (stated in the report)
+- [x] `docs/THREAT-MODEL.md` G-1 closed with its control and tests; the landing page wording is updated if it can now claim more — done; landing L2 reworded (heading unchanged)
+- [x] Report in `docs/harness/B-091/`
+
+**Design note (2026-12-05; deviation — engineer to note; anchor-approved 2026-12-05):** the block id is derived from a hash of the code, not random. A random id would change every prompt on every run and make replay recordings (ADR-036) impossible; a content-derived id still cannot be known to the code (it would have to contain its own hash) and is deterministic.
 
 ### B-092 · Learning-Memory Default and a Record-Mode Guard `[ ]` APPROVED 2026-12-05 — P1 — *from the B-065 threat model, gaps G-4 and G-7*
 
@@ -612,10 +616,10 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Scope:** the learning-memory default is decided by the engineer and shown in the project settings. Record mode is refused unless an explicit development flag is set, and the docs say recordings are made from public repositories only. Update the customer statement.
 
 **Acceptance criteria:**
-- [ ] Learning memory follows the engineer-decided default for a new project, and the setting is visible and changeable per project (test)
-- [ ] `record` mode without the development flag refuses to start with a plain message (test)
-- [ ] The customer statement and threat model match (G-4 and G-7 closed)
-- [ ] Report in `docs/harness/B-092/`
+- [x] Learning memory follows the engineer-decided default for a new project (on, projects opt out), and the setting is visible and changeable per project (test) — `tests/test_b092_learning_and_record_guard.py::test_a_new_project_has_learning_on_and_the_setting_is_visible`, `::test_the_setting_can_be_turned_off_and_on_per_project_and_only_for_that_project`, `::test_a_scan_uses_the_projects_stored_setting_not_the_request`, `::test_an_existing_database_gains_the_column_with_learning_on`; front end `ScanPage.test.jsx` (Learning memory option)
+- [x] `record` mode without the development flag refuses to start with a plain message (test) — `::test_record_mode_without_the_development_flag_refuses_with_a_plain_message`, `::test_the_api_refuses_to_start_in_record_mode_without_the_flag`, `::test_record_mode_with_the_flag_and_the_other_modes_are_unchanged`
+- [x] The customer statement and threat model match (G-4 and G-7 closed) — C13 and section 4 of the statement; G-4 and G-7 closed in the threat model; `tests/test_b065_threat_model.py` checks the citations
+- [x] Report in `docs/harness/B-092/`
 
 ### B-093 · Threat-Model Hardening: PR Verdict Floor, Chat Framing, Business-Context Redaction `[ ]` APPROVED 2026-12-05 — P2 — *from the B-065 threat model, gaps G-2, G-5, G-6*
 
