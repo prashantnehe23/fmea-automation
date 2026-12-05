@@ -113,8 +113,9 @@ B-068's triage-acceptance metric (P1 for pilots) goes in after R5 once a pilot d
 | N2c | B-092 — *added 2026-12-05, engineer-approved P1* | Learning-memory default and a record-mode guard (G-4, G-7) | no | none | S |
 | N2d | B-091 — *added 2026-12-05, engineer-approved P1* | Scanned code in prompts inside an untrusted-data block (G-1); before the first real B-073 recording and the B-059 proof run | no | none | M |
 | N3 | B-080 phase 2 | Model context pass, OSV/GHSA enrichers, quantum-exposure factor, agility policy, test stubs, CBOM per release | ADR-038 Accepted | B-063, B-073 | M |
-| N4 | B-046 | Public benchmark on real code (needed by B-079) | no | B-063 | M |
-| N5 | B-088, then B-079 | Identity layer, then exploit-chain composition | ADR-040 Accepted; ADR-037 Draft | B-087; B-046 | L |
+| N4 | B-088 | Identity layer | ADR-040 Accepted | B-087 | L |
+| N5 | B-079 | Exploit-chain composition | ADR-037 Draft | B-088; B-046 fixtures (see below) | L |
+| — | B-046 | Public benchmark on real code. *Deferred 2026-12-05 (engineer):* the baselines run once the agent-pipeline changes are done, by the engineer in the same keyed, budgeted session as B-059; nothing about the benchmark (manifest, labels, results) is committed for now | no | B-063 | M |
 
 **Engineer gates (not thread work):** B-059 pre-pilot proof run (P0, needs keys and a budget). It runs after R2, R3 and B-091 (B-091 changes prompts, and replay recordings key on prompts) so live runs are bounded in time and cost, and it is the go/no-go for a pilot.
 
