@@ -21,7 +21,7 @@ import threading
 
 import openai
 
-from core import budget, prompt_context
+from core import budget, llm_replay, prompt_context
 from core.provider_block import ProviderBlocked, is_provider_block
 from core.telemetry import current_stage
 
@@ -86,6 +86,10 @@ def _create(client, provider_id: str, **kw):
     if kw.get("model") in _no_temperature:
         kw.pop("temperature", None)
     try:
+        if llm_replay.mode() == "replay":                                    # B-073: answered from a recording, never live
+            return llm_replay.replay_call(provider_id, kw)
+        if llm_replay.mode() == "record":
+            return llm_replay.record_call(client, provider_id, kw)
         return client.chat.completions.create(**kw)
     except Exception as exc:
         if "temperature" in kw and _refuses_temperature(exc):
@@ -111,6 +115,8 @@ def _get_client(provider_id: str) -> openai.OpenAI:
     """Return a client for the provider using its current key (rebuilt if the key changes)."""
     from core.providers import get_api_key, get_endpoint, get_provider
     budget.check_before_call()
+    if llm_replay.mode() == "replay":                      # B-073: no key, no network
+        return llm_replay.STUB_CLIENT
     cfg = get_provider(provider_id)
     endpoint = get_endpoint(provider_id)
     if cfg.get("endpoint_required") and not endpoint:

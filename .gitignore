@@ -50,3 +50,6 @@ benchmarks/real/
 # Results of runs on real third-party projects are held until the engineer approves publishing them (B-046, ADR-032)
 benchmarks/results/paths-real*.json
 benchmarks/results/*real*.json
+
+# B-073 fetched snapshot of the pinned repository
+benchmarks/recordings/snapshot/
