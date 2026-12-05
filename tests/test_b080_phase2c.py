@@ -95,7 +95,7 @@ def test_the_rating_is_valid_ontology_data():
     triples = crypto_scan.to_triples(inv)
     ontology.validate(triples)
     assert any(p == "quantumExposure" and o == "medium" for _, p, o in triples)
-    assert ontology.load_vocab()["version"] == "0.4.0"
+    assert tuple(int(x) for x in ontology.load_vocab()["version"].split(".")) >= (0, 4, 0)       # quantumExposure arrived in 0.4.0
 
 
 def test_register_severities_are_untouched_the_rating_never_reaches_scoring(monkeypatch, tmp_path):
