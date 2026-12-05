@@ -24,6 +24,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from api.sse import sse_event
+from core import budget
 from core.chat import (
     ChatError, apply_proposal, chat_turn, dismiss_proposal, get_chat_history, prepare_turn, run_turn,
 )
@@ -32,7 +33,7 @@ router = APIRouter(tags=["chat"])
 
 _STATUS = {"empty_message": 422, "no_scan": 409, "no_api_key": 409, "llm_error": 502, "provider_blocked": 409,
            "not_found": 404, "already_decided": 409, "stale": 409, "invalid_proposal": 422,
-           "apply_failed": 500}
+           "apply_failed": 500, "budget_reached": 402}
 _DONE = object()
 
 
@@ -53,12 +54,13 @@ class _Pump:
     makes the turn save the partial answer.
     """
 
-    def __init__(self, gen):
+    def __init__(self, gen, tracker=None):
         self._gen = gen
+        self._tracker = tracker          # B-063: each next() runs in some pool thread, so the turn's ceiling is set per call
         self._lock = threading.Lock()
 
     def next(self):
-        with self._lock:
+        with self._lock, budget.using(self._tracker or budget.new_tracker("request")):
             return next(self._gen, _DONE)
 
     def close(self):
@@ -83,7 +85,7 @@ async def post_chat_stream(body: ChatRequest, request: Request):
     except ChatError as exc:          # validation errors keep their HTTP status
         raise _http_error(exc)
 
-    pump = _Pump(run_turn(ctx, streaming=True))
+    pump = _Pump(run_turn(ctx, streaming=True), ctx.tracker)
 
     async def events():
         try:

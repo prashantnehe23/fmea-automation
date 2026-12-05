@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 import memory.db as db
-from core import root_cause
+from core import budget, root_cause
 from core.actions import plan_actions
 from core.costs import compute_cost
 from core.llm import call_chat, get_model_name, stream_chat
@@ -658,8 +658,10 @@ class TurnContext:
     views: list
     messages: list          # system + history + the new user message
     user_msg: dict
+    tracker: budget.Tracker | None = None     # B-063: this turn's spend ceiling; driven threads activate it with budget.using
 
 
+@budget.guarded("request")      # B-063: folding old history may call the model
 def prepare_turn(workspace_id: int, user_text: str) -> TurnContext:
     """Validate the request and build the model input. Raises ChatError; never calls the model
     except to fold an over-long history."""
@@ -683,11 +685,14 @@ def prepare_turn(workspace_id: int, user_text: str) -> TurnContext:
         thread, history = _fold_old_history(thread, db.get_chat_messages(thread["id"]))
     except ProviderBlocked as exc:
         raise ChatError("provider_blocked", blocked_message(exc, "chat")) from None
+    except budget.BudgetReached as exc:          # B-063
+        raise ChatError("budget_reached", str(exc)) from None
     system = build_system_prompt(snapshot, files, adjustments, tools_enabled, thread.get("summary"),
                                  db.list_proposals(thread["id"]))
     user_msg = {"role": "user", "content": user_text}
     messages = [{"role": "system", "content": system}] + [r["message"] for r in history] + [user_msg]
-    return TurnContext(workspace_id, snapshot["id"], thread, model, tools_enabled, files, views, messages, user_msg)
+    return TurnContext(workspace_id, snapshot["id"], thread, model, tools_enabled, files, views, messages, user_msg,
+                       budget.new_tracker("request"))
 
 
 def _llm_events(streaming: bool, messages: list[dict], tools):
@@ -757,6 +762,8 @@ def run_turn(ctx: TurnContext, streaming: bool):
                 raise
             except ProviderBlocked as exc:
                 raise ChatError("provider_blocked", blocked_message(exc, "chat")) from None
+            except budget.BudgetReached as exc:          # B-063
+                raise ChatError("budget_reached", str(exc) + " Ask again with a narrower question.") from None
             except Exception as exc:
                 raise ChatError("llm_error", f"The model call failed: {exc}") from exc
             prompt_tokens += reply["prompt_tokens"]
@@ -823,9 +830,11 @@ def run_turn(ctx: TurnContext, streaming: bool):
 def chat_turn(workspace_id: int, user_text: str) -> dict:
     """Answer one user message (blocking). Returns the final "done" event."""
     done = None
-    for event in run_turn(prepare_turn(workspace_id, user_text), streaming=False):
-        if event["type"] == "done":
-            done = event
+    ctx = prepare_turn(workspace_id, user_text)
+    with budget.using(ctx.tracker):
+        for event in run_turn(ctx, streaming=False):
+            if event["type"] == "done":
+                done = event
     if done is None:
         raise ChatError("llm_error", "The model returned no answer.")
     return done

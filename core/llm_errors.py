@@ -11,6 +11,7 @@ import logging
 
 import openai
 
+from core.budget import BudgetReached
 from core.llm import LLMCallFailed, MissingApiKeyError, get_model_name
 from core.provider_block import ProviderBlocked, blocked_message
 from core.providers import PROVIDERS, provider_for_model, set_key_status
@@ -20,6 +21,9 @@ log = logging.getLogger(__name__)
 
 def scan_error_event(exc: BaseException) -> dict:
     """Return the SSE error payload {"stage": "error", "msg", "code", "action"} for *exc*."""
+    if isinstance(exc, BudgetReached):                       # B-063
+        return {"stage": "error", "msg": f"{exc} Nothing more was spent. Raise the limit in Settings (administrators) or scan fewer files.",
+                "code": "budget_reached", "action": None}
     if isinstance(exc, ProviderBlocked):
         log.warning("provider blocked a scan: %s", exc)
         return {"stage": "error", "msg": blocked_message(exc, "scan"), "code": "provider_blocked",

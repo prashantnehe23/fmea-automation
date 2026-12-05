@@ -9,6 +9,7 @@ at most the one call in flight when it was reached, never by a second one.
 from __future__ import annotations
 
 import contextvars
+import functools
 import threading
 from contextlib import contextmanager
 
@@ -62,3 +63,48 @@ def record(model: str, prompt_tokens: int, completion_tokens: int) -> None:
             tracker.reached = True
     if over:
         raise BudgetReached(f"The spend limit of ${tracker.limit_usd:.2f} was reached.")
+
+
+# ── B-063: a ceiling on every kind of work ────────────────────────────────────────────────────────────────────────
+# `scan` and `request` ceilings come from settings (admin-only to change). Work that already runs inside a limit (the
+# pull-request check sets its own) keeps that limit: an inner ceiling never replaces an outer one.
+
+def default_ceiling(kind: str, requested: float | None = None) -> float:
+    from core.settings import get_setting
+    limit = float(get_setting(f"spend_ceiling_{kind}_usd"))
+    return min(limit, requested) if requested is not None and requested > 0 else limit
+
+
+def new_tracker(kind: str, requested: float | None = None) -> Tracker:
+    return Tracker(default_ceiling(kind, requested))
+
+
+@contextmanager
+def using(tracker: Tracker):
+    """Make *tracker* the active one for the block (set and reset in one call, so it is safe in any thread)."""
+    token = _tracker.set(tracker)
+    try:
+        yield tracker
+    finally:
+        _tracker.reset(token)
+
+
+@contextmanager
+def ceiling(kind: str, requested: float | None = None):
+    existing = _tracker.get()
+    if existing is not None:
+        yield existing
+    else:
+        with using(new_tracker(kind, requested)) as tracker:
+            yield tracker
+
+
+def guarded(kind: str):
+    """Decorator: run the function under the *kind* ceiling unless a limit is already active."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            with ceiling(kind):
+                return fn(*args, **kwargs)
+        return inner
+    return wrap

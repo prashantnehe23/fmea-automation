@@ -13,7 +13,7 @@ from agents.scenario_linkage import run_scenario_linkage
 from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
-from core import crypto_scan
+from core import budget, crypto_scan
 from core.line_numbers import number_lines
 from core.batch_merge import merge_contexts, merge_failures, merge_linkage
 from core.llm import get_call_count, get_model_name, get_salvage_count, reset_call_count
@@ -104,6 +104,7 @@ def _has_pending_imports(workspace) -> bool:
     return bool(wid and _db.pending_imported_findings(wid))
 
 
+@budget.guarded("scan")      # B-063: no scan runs without a spend ceiling (the pull-request check sets its own)
 def run_fmea(
     code: str,
     *,

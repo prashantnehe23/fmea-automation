@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 
+from core import budget
 from core.actions import plan_actions
 from core.llm import call_llm, extract_json_text
 from core.models import FailureMode, RemediationPlan, RemediationResult, RiskScore
@@ -153,6 +154,7 @@ def _apply_patch(code: str, patched_snippet: str) -> str:
 
 # ── Batch apply + rescan ───────────────────────────────────────────────────────
 
+@budget.guarded("scan")      # B-063: fixes for every finding, then a rescan
 def apply_and_rescan(
     failures: list[FailureMode],
     plans: list[RemediationPlan],

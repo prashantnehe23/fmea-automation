@@ -26,6 +26,9 @@ _DEFAULTS: dict[str, Any] = {
     "pricing_cached_at": None,
     "reasoning_level":   "off",   # B-023: off | low | medium | high
     "api_keys":          {},   # {provider_id: key} — B-022; file is gitignored; encrypted when FMEA_SECRET_KEY is set (B-042)
+    "spend_ceiling_scan_usd": 5.0,         # B-063: most one scan may spend; a request may lower it, never raise it
+    "spend_ceiling_request_usd": 1.0,      # B-063: most one chat turn, fix proposal or similar request may spend
+    "spend_ceiling_day_usd": 25.0,         # B-063: most one project may spend on scans per day
     "source_retention_days": 30,   # B-042: days scanned source is kept; FMEA_SOURCE_RETENTION_DAYS overrides
 }
 
