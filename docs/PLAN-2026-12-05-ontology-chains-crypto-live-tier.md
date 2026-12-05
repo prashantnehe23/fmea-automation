@@ -46,6 +46,19 @@ Depends on: Phases 1 and 3 (B-083), B-068 for B-086. Size: L overall, sliced.
 | B-085 | B-083 |
 | B-086 | B-083, B-085, B-068 |
 
+## Parallel streams
+
+| When | Can run in parallel |
+|---|---|
+| Now, before B-087 | B-046 (needed by B-079) and B-068 (needed by B-086), alongside the approved P0/P1 work |
+| After B-061 | B-087 alone: every other item here depends on it |
+| After B-087 | Four independent streams: B-080, B-088, B-079 (once B-046 is done), B-081 |
+| After B-079 + B-081 | B-082 |
+| After B-082 + B-088 | B-083 |
+| After B-083 | B-085 and B-084 together; then B-086 (also needs B-068) |
+
+After B-087 the work fits two or three people: crypto (B-080), identity then live tier (B-088, B-081 onward), and chains (B-079). Parallelism inside one scan (the new linker and `crypto_scanner` stages) comes from B-074, not from this table.
+
 ## Sequencing against current priorities
 
 The P0/P1 foundation (B-059 proof run, B-060 jobs, B-062 migrations, B-064 project membership, B-065 threat model) stays ahead of everything here; our clusters start only after B-061 lands, and none of them blocks the pilot. B-080 is the most procurement-driven (CBOM/PQC questions already appear in the beachhead segment). The live tier (cluster C) is the largest and last, and its first slice (B-081) can start once the ontology exists, since it only needs the TelemetryEvent mapping.

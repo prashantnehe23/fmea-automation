@@ -100,6 +100,19 @@ Suggested order for B-079..B-088 (details in the "Proposed 2026-12-05" section a
 
 B-080 moved to second (engineer, 2026-12-05): it depends only on B-087, and PQC/CBOM questions already come up in procurement. The engineer sets the final order.
 
+**Parallel streams (engineer-requested 2026-12-05):**
+
+| When | Can run in parallel |
+|---|---|
+| Now, before B-087 | B-046 (needed by B-079) and B-068 (needed by B-086), alongside the approved P0/P1 work |
+| After B-061 | B-087 alone: every other item here depends on it |
+| After B-087 | Four independent streams: B-080, B-088, B-079 (once B-046 is done), B-081 |
+| After B-079 + B-081 | B-082 |
+| After B-082 + B-088 | B-083 |
+| After B-083 | B-085 and B-084 together; then B-086 (also needs B-068) |
+
+After B-087 the work fits two or three people: crypto (B-080), identity then live tier (B-088, B-081 onward), and chains (B-079). Parallelism inside one scan (the new linker and `crypto_scanner` stages) comes from B-074, not from this table.
+
 ### Paused — resume after the P1 list (moved to P2)
 
 B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B-033 phase 3 (lockfile inventory partly replaced by SARIF import of dependency scanners) · B-027 phase 1 · B-028 phases B0, A-D · B-035 · B-029 · B-030 · B-032 · B-008 · B-009 · B-019 · B-020. B-050 (control mapping) is new at P2. Prevention (B-029, B-030) is the long-term differentiator and is the first thing to resume.
