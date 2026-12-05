@@ -17,6 +17,7 @@ import json
 from dataclasses import dataclass
 
 from core.actions import plan_actions
+from core.untrusted import model_data_block
 from core.llm import call_llm, extract_json_text
 from core.models import FailureMode, RemediationPlan, RiskScore, ValidationResult
 
@@ -132,16 +133,16 @@ For each agent return scores 0.0–1.0:
 - calibration: correctness and consistency (RPN arithmetic, realistic scores, actionable plans)
 
 === SABOTEUR OUTPUT (failure mode generation) ===
-{json.dumps(saboteur_sample, indent=2)}
+{model_data_block('saboteur_sample', saboteur_sample)}
 
 === ACTUARY OUTPUT (RPN scoring) ===
-{json.dumps(actuary_sample, indent=2)}
+{model_data_block('actuary_sample', actuary_sample)}
 
 === VALIDATOR OUTPUT (peer review) ===
-{json.dumps(validator_sample, indent=2)}
+{model_data_block('validator_sample', validator_sample)}
 
 === SRE AGENT OUTPUT (remediation plans) ===
-{json.dumps(sre_sample, indent=2)}
+{model_data_block('sre_sample', sre_sample)}
 
 Return a JSON array of exactly 4 objects in this order: saboteur, actuary, validator, sre_agent.
 Each object:

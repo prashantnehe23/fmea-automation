@@ -3,6 +3,7 @@
 import json
 
 from core.actions import PREVENTIVE_KINDS, coerce_actions
+from core.untrusted import model_data_block
 from core.llm import call_llm, extract_json_text
 from core.models import Action, ControlAssessment, FailureMode, RiskScore
 
@@ -24,13 +25,13 @@ You are a senior engineer planning the preventive actions for one weakness found
 Preventive means: stop this class of weakness from coming back or going unnoticed. The corrective actions are planned separately.
 
 Failure:
-{failure.model_dump_json()}
+{model_data_block('finding', failure.model_dump_json())}
 
 Control gaps:
-{json.dumps(control.gaps)}
+{model_data_block('control_gaps', control.gaps)}
 
 Risk scoring:
-{risk.model_dump_json()}
+{model_data_block('risk_scoring', risk.model_dump_json())}
 
 Give 2 to 4 actions. Each action is a JSON object with:
 - title: short imperative sentence

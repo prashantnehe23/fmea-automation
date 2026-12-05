@@ -21,6 +21,7 @@ from pathlib import Path
 
 from core.paths import data_dir
 from core.root_cause import category_for
+from core.untrusted import model_data_block
 from typing import Any
 
 _MEMORY_ROOT = data_dir(Path(__file__).resolve().parent)
@@ -289,10 +290,10 @@ def get_learning_context(ws=None) -> str:
 Aggression level: {aggression}/5 \u2014 {aggression_desc}
 
 High-frequency vulnerability categories to examine closely:
-{pattern_lines if pattern_lines else '  (no patterns yet)'}
+{model_data_block('learned_patterns', pattern_lines) if pattern_lines else '  (no patterns yet)'}
 
 Known abuse-path patterns to extend with new findings:
-{chain_lines}
+{model_data_block('learned_attack_chains', chain_lines) if chain_samples else chain_lines}
 
 Instructions:
 - FIRST verify whether any of the above categories appear in this code.
