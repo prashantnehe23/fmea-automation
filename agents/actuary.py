@@ -184,7 +184,7 @@ def score_all_failures(
     locked_rpn: dict[str, dict] | None = None,
 ) -> list[RiskScore]:
     """
-    Score all failures.  For scenarios present in locked_rpn (exact name match),
+    Score all failures.  For findings present in locked_rpn (keyed by finding_id, B-089),
     the stored scores are returned directly — no LLM call.  Only genuinely new
     scenarios are sent to the LLM in a single batched call.
     """
@@ -197,8 +197,8 @@ def score_all_failures(
     new_indices: list[int] = []
 
     for i, (f, c) in enumerate(zip(failures, controls)):
-        if f.failure_mode in locked_rpn:
-            locked_results[i] = _risk_score_from_locked(locked_rpn[f.failure_mode], f)
+        if f.finding_id in locked_rpn:
+            locked_results[i] = _risk_score_from_locked(locked_rpn[f.finding_id], f)
         else:
             new_failures.append(f)
             new_controls.append(c)
