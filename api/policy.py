@@ -39,6 +39,8 @@ POLICY: dict[tuple[str, str], str] = {
     # any signed-in user
     ("GET", "/api/auth/me"): "read",
     ("GET", "/api/scan/{scan_id}"): "read",
+    ("GET", "/api/scans/{scan_id}"): "read",
+    ("GET", "/api/scans/{scan_id}/events"): "read",
     ("GET", "/api/workspace"): "read",
     ("GET", "/api/workspace/{workspace_id}/scans"): "read",
     ("GET", "/api/workspace/{workspace_id}/scenarios"): "read",
@@ -57,6 +59,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("GET", "/api/chat/{workspace_id}"): "read",
     # scans and fixes
     ("POST", "/api/scan"): "scan",
+    ("POST", "/api/scans/{scan_id}/cancel"): "scan",
     ("POST", "/api/github/scan"): "scan",
     ("POST", "/api/github/preview"): "scan",
     ("POST", "/api/remediate"): "scan",
