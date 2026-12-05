@@ -1,6 +1,6 @@
 import json
 
-from core.untrusted import model_data_block
+from core.untrusted import code_block, model_data_block
 from core.llm import call_llm, extract_json_text, parse_json_list_leniently
 from core.llm_coercion import coerce_control_assessment_payload
 from core.models import ControlAssessment, FailureMode
@@ -23,7 +23,7 @@ def run_controls_assessor(
 You are a resilience auditor. Assess each failure mode below against the codebase.
 
 Code:
-{code}
+{code_block('code', code)}
 
 Failure modes to assess (in order):
 {model_data_block('findings', failures_json)}

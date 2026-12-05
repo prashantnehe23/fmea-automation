@@ -5,7 +5,7 @@ and to other scenarios (e.g. zero-amount transfer vs race on balance).
 
 import json
 
-from core.untrusted import model_data_block
+from core.untrusted import code_block, model_data_block
 from core.llm import call_llm, extract_json_text
 from core.models import FailureMode, ScenarioExplanation, ScenarioLinkageReport
 
@@ -71,9 +71,7 @@ def run_scenario_linkage(failures: list[FailureMode], code: str) -> ScenarioLink
 You validate how failure scenarios relate to the code and to each other (human review aid).
 
 Code (excerpt may be truncated in UI; reason from structure):
----
-{code[:12000]}
----
+{code_block('code', code[:12000])}
 
 Failure scenarios (JSON):
 {model_data_block('findings', summaries)}

@@ -5,6 +5,7 @@ import logging
 from typing import Callable
 
 from core.llm import call_llm, parse_json_list_leniently
+from core.untrusted import code_block
 from core.models import ExploitPath, PathStep
 
 _log = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ If you find no exploit path, answer []."""
 
 def build_hunt_prompt(files: dict[str, str], map_summary: str) -> str:
     blocks = "\n\n".join(f"===== FILE: {path} =====\n{text}" for path, text in files.items())
-    return f"{QUESTION}\n\nMap of the system:\n{map_summary}\n\n{blocks}\n"
+    return f"{QUESTION}\n\nMap of the system:\n{map_summary}\n\n{code_block('files', blocks)}\n"
 
 
 def _coerce(raw: dict) -> ExploitPath:

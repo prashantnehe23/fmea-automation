@@ -2,7 +2,7 @@ import json
 
 from core.llm import call_llm, extract_json_text
 from core.models import SystemContext
-from core.untrusted import as_data_block
+from core.untrusted import as_data_block, code_block
 
 
 def run_surveyor(code: str, business_context: str = "") -> SystemContext:
@@ -43,7 +43,7 @@ An internally-facing component that holds credentials or sits on a critical data
 should be rated Tier 1 or Tier 2 even if it has no direct external interface.
 
 Code:
-{code}
+{code_block('code', code)}
 
 Return JSON only — no explanation outside the JSON:
 {{
