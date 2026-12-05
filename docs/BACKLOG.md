@@ -78,11 +78,44 @@ From `docs/SYSTEM-DESIGN-REVIEW-2026-11.md` (gaps G1-G12, evidence and reasons t
 | 20 | B-077 — *added 2026-12-02* | Cut model output per stage: terse formats and a faster model for mechanical stages | P2 | **yes** | B-046, B-052 | M |
 | 21 | B-078 — *added 2026-12-02* | Show findings as each batch finishes | P2 | no | B-074 | S |
 
-B-060 also takes the atomic end-of-scan commit (added 2026-12-02, see its scope). Suggested order for the reliability and speed items: B-073, B-070, B-074, B-060, B-075, B-071, then B-076; B-072 feeds B-067; B-077 and B-078 after the P1 items. The engineer sets the final order.
+B-060 also takes the atomic end-of-scan commit (added 2026-12-02, see its scope). Suggested order for the reliability and speed items: B-073, B-070, B-074, B-060, B-075, B-071, then B-076; B-072 feeds B-067; B-077 and B-078 after the P1 items. The engineer sets the final order. *Superseded 2026-12-05 by the two-lane build order below.*
 
 B-061 comes before B-016, B-049 and B-011, because those publish finding references to external systems.
 
-### Proposed 2026-12-05 — *pending engineer review; not approved*
+### Build order 2026-12-05: two lanes — *engineer-approved 2026-12-05; supersedes the suggested reliability order above and the proposed order below for the items it lists*
+
+Two delivery threads run at once, one item at a time per lane: reliability (lane R) and new capability (lane N). Each item still follows its own rules (*ADR first* where marked, criteria proven by tests, CI green).
+
+**Lane R: reliability**
+
+| # | Item | Title | ADR | Depends on | Size |
+|---|---|---|---|---|---|
+| R1 | B-073 | Model-call record and replay; makes everything after it testable without live calls | ADR-036 Accepted | none | M |
+| R2 | B-070 | Timeout and retry policy on every model call | no | none | S |
+| R3 | B-063 | Spend ceiling on every scan type; before any new model-assisted stage ships and before paid live runs | no | none | S |
+| R4 | B-060 | Scans as durable jobs (unblocked by B-061) | **yes** | B-061 | M |
+| R5 | B-062 | Versioned migrations, backup, restore, upgrade runbook | no | B-058 | S-M |
+| R6 | B-064 | Project membership and project-scoped access | ADR-027 amendment | B-060 | M |
+| R7 | B-074 | Parallel batches within each scan stage (after B-080 phase 1 has added its stage, to avoid clashing pipeline edits) | no | B-070 | M |
+| R8 | B-071, then B-075 | Stage checkpoints and resume; pull-request fast path | B-071 yes | B-060, B-074 | M + M |
+
+B-068's triage-acceptance metric (P1 for pilots) goes in after R5 once a pilot date is set.
+
+**Lane N: new capability**
+
+| # | Item | Title | ADR | Depends on | Size |
+|---|---|---|---|---|---|
+| N1 | B-080 phase 1 | Deterministic crypto inventory: code-index rules, manifest inventory, ontology instances, drift, standards table, CBOM per scan, PR-check gate | ADR-038 Accepted | B-087 | M |
+| N2 | B-065 | System threat model and customer data-flow statement | no | none | S-M |
+| N3 | B-080 phase 2 | Model context pass, OSV/GHSA enrichers, quantum-exposure factor, agility policy, test stubs, CBOM per release | ADR-038 Accepted | B-063, B-073 | M |
+| N4 | B-046 | Public benchmark on real code (needed by B-079) | no | B-063 | M |
+| N5 | B-088, then B-079 | Identity layer, then exploit-chain composition | ADR-040 Accepted; ADR-037 Draft | B-087; B-046 | L |
+
+**Engineer gates (not thread work):** B-059 pre-pilot proof run (P0, needs keys and a budget). It runs after R2 and R3 so live runs are bounded in time and cost, and it is the go/no-go for a pilot.
+
+**After both lanes:** B-081..B-086 (live tier, still proposed), B-067, B-066, B-069, B-072, B-076, B-077, B-078.
+
+### Proposed 2026-12-05 — *B-087, B-080, B-088 and B-079 are now ordered in the two-lane table above; B-081..B-086 still pending engineer review*
 
 Suggested order for B-079..B-088 (details in the "Proposed 2026-12-05" section at the end and in `docs/PLAN-2026-12-05-ontology-chains-crypto-live-tier.md`). All start after the approved list above (B-059, B-060, B-062, B-064, B-065 stay ahead) and after B-061 lands; none blocks the pilot. Every item is *ADR first* (ADR-037..040, Draft).
 
@@ -1973,14 +2006,14 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 - [ ] Chain scoring and cut-point ranking per ADR-037; remediator orders fixes by chain weight; before/after in in-memory rescan
 - [ ] Eval suite (ADR-032) passes with the fixtures included; report in `docs/harness/B-079/`
 
-### B-080 · Crypto inventory and PQC readiness scan phase (crypto_scanner) `[ ]` PROPOSED — P1, ADR first (ADR-038, revised 2026-12-05; depends on B-087)
+### B-080 · Crypto inventory and PQC readiness scan phase (crypto_scanner) `[ ]` APPROVED 2026-12-05 — P1, *ADR-038 Accepted 2026-12-05, two phases; lane N items N1 and N3*
 
 **Why:** the product has no cryptographic visibility: scans find failure modes in code and CI, but not which algorithms are used where or whether they are quantum-ready. FIPS 203/204/205 are finalized, RFC 9180 standardizes hybrid KEM, NIST IR 8547 / CNSA 2.0 set transition expectations; buyers increasingly require a CBOM and quantum-readiness posture per project and per portfolio.
 
 **Scope:** per ADR-038 (revised): `crypto_scanner` phase for any scanned repo (deterministic pass over the code index + dependency manifests vs OSV/GHSA and `govulncheck`; LLM for context only, constrained to validated triples); CryptoInventory as ontology instances; rescan drift alerts; the standards table as versioned ontology TBox data; CBOM export per scan/release mapped to the ontology; agility policy per project (`allowed_algorithms`, `require_pq_for_new_data`); remediator test stubs (ACVP KATs, interop, downgrade rejection, fuzz); PR-check gate on deprecated primitives.
 
 **Acceptance criteria:**
-- [ ] ADR-038 (revised) and ADR-040 accepted before implementation
+- [x] ADR-038 (revised) and ADR-040 accepted before implementation (engineer, 2026-12-05)
 - [ ] Inventory correctness on at least two fixture repos with known crypto usage, with file:line (tests)
 - [ ] Rescan after a simulated algorithm change raises a drift finding (test)
 - [ ] Standards table is versioned ontology data (FIPS 203/204/205, RFC 9180, NIST IR 8547, CNSA 2.0) and cited by findings
@@ -1988,6 +2021,10 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 - [ ] Remediator emits KAT/interop/downgrade/fuzz stubs for a PQC migration finding (test)
 - [ ] PR check fails on a new use of a deprecated primitive (MD5/SHA-1, RSA for new encryption) (test)
 - [ ] Report in `docs/harness/B-080/`
+
+**Phases (ADR-038, accepted 2026-12-05):**
+- **Phase 1 (deterministic, no model calls and no network at scan time):** inventory, drift, standards table, CBOM per scan and the PR-check criteria. It also adds the `Algorithm` and `CryptoAsset` classes to the ontology with a version bump.
+- **Phase 2 (after B-063 and B-073):** the remediator-stubs criterion, CBOM per release, the model context pass, the OSV/GHSA/`govulncheck` enrichers, the quantum-exposure factor and the agility policy.
 
 ### B-081 · Live tier foundation: telemetry ingest + OCSF normalizer + ontology mapping `[ ]` PROPOSED — P2, ADR first (ADR-039, revised 2026-12-05; depends on B-087)
 
