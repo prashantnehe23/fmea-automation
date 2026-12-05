@@ -513,11 +513,14 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Scope:** ADR; `finding_id` stable across scans (from the B-031 identity), on every finding and every child record; routes take the id; names are display text; old snapshots get ids on read.
 
 **Acceptance criteria:**
-- [ ] ADR accepted
+- [x] ADR accepted (ADR-041, engineer 2026-12-05)
 - [ ] Two findings with the same name keep their own controls, plans and fixes (test)
 - [ ] A finding renamed to its locked canonical name keeps its id and children (test)
 - [ ] The same finding in two scans has the same id; the fix and decision routes accept only ids (tests)
 - [ ] Stored scans from before the change load with ids (test on a fixture snapshot)
+- [ ] The `scenarios` rebuild runs once on an old-schema database and keeps rows, adjustments, events and chat proposals (test, ADR-041 correction A)
+- [ ] SARIF export carries `finding_id` on every result (test, ADR-041 correction B)
+- [ ] The state route and the score-adjustment route accept only ids; `finding_uri_token` is the one function B-087 imports (tests)
 
 ---
 

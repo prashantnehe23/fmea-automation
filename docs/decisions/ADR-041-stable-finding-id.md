@@ -1,6 +1,6 @@
 # ADR-041: Stable Finding Id Across API, UI and Child Records
 
-**Status:** Draft (awaiting engineer)  **Date:** 2026-12-05  **Backlog:** B-061 (builds on ADR-019; consumed by B-087 / ADR-040, B-060, B-068)
+**Status:** Accepted (engineer, 2026-12-05, with corrections A and B)  **Date:** 2026-12-05  **Backlog:** B-061 (builds on ADR-019; consumed by B-087 / ADR-040, B-060, B-068)
 
 ## Context
 ADR-019 gave findings an identity (`finding_identity`, a hash of the code quote) but only inside the scenario registry, and only as a matching aid. Everywhere else a finding is its **name** (`failure_mode`):
@@ -17,7 +17,10 @@ Tickets, pull requests, SARIF and the FMEA ontology (ADR-040: `fmea:` finding UR
 4. **Every finding and every child record carries `finding_id`** (failures, controls, root causes, remediations, adjustments, chat proposals, finding events, API responses, UI state). Child records keep `failure_mode` as display text.
 5. **Routes take the id only** (`finding_id` in the fix, decision and state routes); a name is rejected with 422. Names are display text.
 6. **Old data gets ids on read:** a stored snapshot without ids is filled in when loaded (matched to registry rows by name/position as today, ids minted for unmatched); registry rows get ids by a one-time backfill in `get_db`. No stored data is rewritten destructively.
-7. **Two findings with one name** become two registry rows (the `UNIQUE(workspace_id, failure_mode)` constraint is replaced by `UNIQUE(workspace_id, finding_id)`).
+7. **Two findings with one name** become two registry rows (the `UNIQUE(workspace_id, failure_mode)` constraint is replaced by `UNIQUE(workspace_id, finding_id)`). Matching a scan's findings to registry rows is one-to-one: identity key first (unambiguous only), then name among rows not yet claimed; a finding that matches nothing is new.
+8. **Correction A: schema change is a table rebuild, not `ALTER TABLE`.** SQLite cannot drop a table-level `UNIQUE`. `get_db` rebuilds `scenarios` once, in one transaction: create `scenarios_new` with `UNIQUE(workspace_id, finding_id)`, copy rows with `finding_id` backfilled (in row-id order, so same-name rows get stable suffixes), drop the old table, rename, recreate indexes. It runs only when the old table still has the name constraint, so it is idempotent. A test runs it on a hand-built old-schema database and checks that rows, adjustments, events and chat proposals survive. B-062 will later turn this into a numbered migration.
+9. **Correction B: SARIF export carries the id.** `core/sarif.py::export_sarif` writes `finding_id` in each result's `properties` and as `partialFingerprints["findingId/v1"]`.
+10. **Names stay as model-facing display text** (chat tools): the chat resolves a name to the finding in the scan and stores its `finding_id` on proposals and adjustments.
 
 ## Alternatives considered
 - **A. `finding_id` = the ADR-019 identity hash directly.** Simplest and fully derived, but `None` for short or duplicate quotes, changes when the quote changes (breaks "rename keeps id"), and is not project-scoped (the same code in two projects collides). Rejected as the sole source; used as the *seed*.
@@ -31,9 +34,7 @@ Tickets, pull requests, SARIF and the FMEA ontology (ADR-040: `fmea:` finding UR
 - (+) One function and one stored column; no hash recomputation to drift.
 - (−) The id is history-dependent: re-registering from scratch after deleting the registry gives new ids only if the seed differs (it does not for findings with an identity key or the same first name, so it usually reproduces).
 - (−) A breaking route change: callers sending `failure_mode` get 422. The in-repo frontend is updated in the same change; there are no other known callers (B-015/B-016 integrations come later).
-- (−) Schema change to `scenarios` plus a backfill; handled with the existing `ALTER TABLE` list pattern in `get_db` (B-062 will replace it with numbered migrations).
+- (−) Schema change to `scenarios` plus a backfill; a one-time guarded table rebuild in `get_db` (decision 8); B-062 will replace it with numbered migrations.
 
-## Open points for the engineer
-1. Accept the seed rule (identity key, else first-seen name)? 
-2. Reject name-only calls immediately (proposed, matches the criterion "accept only ids") or accept both for one release?
-3. Same-name duplicates in a scan: the pipeline today dedupes by name in the registry; splitting them is in scope here (criterion 2). Confirm.
+## Engineer's answers (2026-12-05)
+1. Seed rule accepted. 2. Names are rejected now (422); no compatibility path. 3. Same-name split is in scope.
