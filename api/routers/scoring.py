@@ -18,7 +18,8 @@ router = APIRouter(prefix="/api/scoring", tags=["scoring"])
 
 class AdjustmentIn(BaseModel):
     workspace_id:  int   = Field(..., gt=0)
-    failure_mode:  str   = Field(..., min_length=1)
+    finding_id:    str   = Field(..., pattern=r"^f_[0-9a-f]{16}$")    # B-061: the id, not the name
+    failure_mode:  str   = ""                                        # display text only; the registry's name is used when it knows the finding
     new_s:         int   = Field(..., ge=1, le=10)
     new_o:         int   = Field(..., ge=1, le=10)
     new_d:         int   = Field(..., ge=1, le=10)
@@ -28,6 +29,7 @@ class AdjustmentIn(BaseModel):
 class AdjustmentOut(BaseModel):
     id:           int
     workspace_id: int
+    finding_id:   str | None = None
     failure_mode: str
     new_s:        int
     new_o:        int
@@ -43,24 +45,28 @@ class AdjustmentOut(BaseModel):
 
 @router.post("/adjustment", response_model=AdjustmentOut, status_code=201)
 def create_adjustment(body: AdjustmentIn, request: Request):
-    current = db.get_current_severity(body.workspace_id, body.failure_mode)
+    name = next((r["failure_mode"] for r in db.get_locked_scenarios(body.workspace_id) if r["finding_id"] == body.finding_id),
+                body.failure_mode)
+    current = db.get_current_severity(body.workspace_id, body.finding_id)
     flagged = current is not None and lowers_catastrophic_severity(current, body.new_s)
     if flagged and len(body.justification.strip()) < MIN_DOWNGRADE_JUSTIFICATION_CHARS:
         raise HTTPException(422, f"Lowering a Severity {current} scenario below 9 needs a justification "
                                  f"of at least {MIN_DOWNGRADE_JUSTIFICATION_CHARS} characters.")
     adj_id = db.save_adjustment(
         workspace_id=body.workspace_id,
-        failure_mode=body.failure_mode,
+        failure_mode=name,
         new_s=body.new_s,
         new_o=body.new_o,
         new_d=body.new_d,
         justification=body.justification,
         adjusted_by=request.state.user["username"],
+        finding_id=body.finding_id,
     )
     return {
         "id":           adj_id,
         "workspace_id": body.workspace_id,
-        "failure_mode": body.failure_mode,
+        "finding_id":   body.finding_id,
+        "failure_mode": name,
         "new_s":        body.new_s,
         "new_o":        body.new_o,
         "new_d":        body.new_d,

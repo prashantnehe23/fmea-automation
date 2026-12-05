@@ -22,6 +22,7 @@ Design notes:
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 from datetime import datetime, timedelta
@@ -77,7 +78,8 @@ CREATE TABLE IF NOT EXISTS scenarios (
     rpn               INTEGER,
     embedding         BLOB,
     created_at        TEXT    NOT NULL,
-    UNIQUE(workspace_id, failure_mode)
+    finding_id        TEXT,
+    UNIQUE(workspace_id, finding_id)
 );
 
 CREATE TABLE IF NOT EXISTS eval_history (
@@ -287,6 +289,10 @@ def get_db() -> sqlite3.Connection:
         "ALTER TABLE scenarios ADD COLUMN state_scan_id INTEGER",
         "ALTER TABLE scenarios ADD COLUMN state_changed_at TEXT",
         "ALTER TABLE chat_proposals ADD COLUMN decided_by TEXT",
+        "ALTER TABLE scenarios ADD COLUMN finding_id TEXT",                   # B-061 (ADR-041)
+        "ALTER TABLE adjustments ADD COLUMN finding_id TEXT",
+        "ALTER TABLE finding_events ADD COLUMN finding_id TEXT",
+        "ALTER TABLE chat_proposals ADD COLUMN finding_id TEXT",
     ):
         try:
             conn.execute(_col_sql)
@@ -294,7 +300,71 @@ def get_db() -> sqlite3.Connection:
         except Exception:
             pass  # column already exists
     conn.commit()
+    _rebuild_scenarios(conn)
     return conn
+
+
+_DDL_SCENARIOS_NEW = """CREATE TABLE scenarios_new (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id      INTEGER NOT NULL REFERENCES workspaces(id),
+    first_fingerprint TEXT    NOT NULL,
+    failure_mode      TEXT    NOT NULL,
+    attack_chain_json TEXT,
+    severity          INTEGER,
+    occurrence        INTEGER,
+    detection         INTEGER,
+    rpn               INTEGER,
+    embedding         BLOB,
+    created_at        TEXT    NOT NULL,
+    embed_model       TEXT,
+    identity_key      TEXT,
+    state             TEXT DEFAULT 'confirmed',
+    state_scan_id     INTEGER,
+    state_changed_at  TEXT,
+    finding_id        TEXT NOT NULL,
+    UNIQUE(workspace_id, finding_id)
+)"""
+
+_SCENARIO_COLUMNS = ("id, workspace_id, first_fingerprint, failure_mode, attack_chain_json, severity, occurrence, detection, rpn,"
+                     " embedding, created_at, embed_model, identity_key, state, state_scan_id, state_changed_at, finding_id")
+
+
+def _rebuild_scenarios(conn: sqlite3.Connection) -> None:
+    """B-061 (ADR-041, correction A): replace UNIQUE(workspace_id, failure_mode) by UNIQUE(workspace_id, finding_id).
+    SQLite cannot drop a table constraint, so the table is rebuilt once, in one transaction: new table, rows copied with
+    their finding id minted (in row order, so same-name rows get stable ids), old table dropped, new one renamed, then the
+    child tables get the id of the finding they name. Runs only while the old constraint is still there. B-062 will
+    turn this into a numbered migration."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='scenarios'").fetchone()
+    if row is None or "UNIQUE(workspace_id, failure_mode)" not in re.sub(r"\s+", " ", row["sql"] or ""):
+        return
+    from core.findings import finding_id_for
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DROP TABLE IF EXISTS scenarios_new")
+        conn.execute(_DDL_SCENARIOS_NEW)
+        taken: dict[int, set[str]] = {}
+        for r in conn.execute("SELECT * FROM scenarios ORDER BY id").fetchall():
+            fid = r["finding_id"] or finding_id_for(r["workspace_id"], r["identity_key"] or " ".join(r["failure_mode"].lower().split()),
+                                                    taken.setdefault(r["workspace_id"], set()))
+            taken.setdefault(r["workspace_id"], set()).add(fid)
+            conn.execute(f"INSERT INTO scenarios_new ({_SCENARIO_COLUMNS}) VALUES ({','.join('?' * 17)})",
+                         [fid if c.strip() == "finding_id" else r[c.strip()] for c in _SCENARIO_COLUMNS.split(",")])
+        conn.execute("DROP TABLE scenarios")
+        conn.execute("ALTER TABLE scenarios_new RENAME TO scenarios")
+        by_name = ("(SELECT s.finding_id FROM scenarios s WHERE s.workspace_id={ws} AND s.failure_mode={t}.failure_mode"
+                   " ORDER BY s.id LIMIT 1)")
+        conn.execute("UPDATE adjustments SET finding_id=" + by_name.format(ws="adjustments.workspace_id", t="adjustments")
+                     + " WHERE finding_id IS NULL")
+        conn.execute("UPDATE finding_events SET finding_id=COALESCE((SELECT s.finding_id FROM scenarios s WHERE s.id=finding_events.scenario_id),"
+                     + by_name.format(ws="finding_events.workspace_id", t="finding_events") + ") WHERE finding_id IS NULL")
+        conn.execute("UPDATE chat_proposals SET finding_id=" + by_name.format(
+            ws="(SELECT workspace_id FROM chat_threads c WHERE c.id=chat_proposals.thread_id)", t="chat_proposals")
+            + " WHERE finding_id IS NULL")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
 
 
 # ── Workspaces ─────────────────────────────────────────────────────────────────
@@ -427,14 +497,25 @@ def upsert_scenario(
     embedding: bytes,
     embed_model: str = "",
     identity_key: str | None = None,
-) -> None:
+    finding_id: str | None = None,
+) -> str:
     """
-    Insert scenario if not present (keyed on workspace_id + failure_mode), as a `new` finding (B-031).
-    Does NOT update on conflict — the first scan's scores are the canonical ones.
+    Insert scenario if not present (keyed on workspace_id + finding_id, B-061), as a `new` finding (B-031).
+    Does NOT update on conflict — the first scan's scores are the canonical ones. A finding without an id gets one
+    minted here. Returns the finding id.
     """
     with _lock:
         conn = get_db()
         try:
+            if finding_id is None:
+                same = conn.execute("SELECT finding_id FROM scenarios WHERE workspace_id=? AND failure_mode=?",
+                                    (workspace_id, failure_mode)).fetchone()
+                if same:                          # a caller with only a name never makes a second finding of it
+                    return same["finding_id"]
+                from core.findings import finding_id_for
+                finding_id = finding_id_for(
+                    workspace_id, identity_key or " ".join(failure_mode.lower().split()),
+                    {r["finding_id"] for r in conn.execute("SELECT finding_id FROM scenarios WHERE workspace_id=?", (workspace_id,))})
             if identity_key and conn.execute("SELECT 1 FROM scenarios WHERE workspace_id=? AND identity_key=?",
                                              (workspace_id, identity_key)).fetchone():
                 identity_key = None        # another finding already owns this quote: do not let two share an identity
@@ -443,8 +524,8 @@ def upsert_scenario(
                 INSERT OR IGNORE INTO scenarios
                     (workspace_id, first_fingerprint, failure_mode, attack_chain_json,
                      severity, occurrence, detection, rpn, embedding, embed_model, created_at,
-                     identity_key, state, state_changed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)
+                     identity_key, state, state_changed_at, finding_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)
                 """,
                 (
                     workspace_id,
@@ -460,13 +541,15 @@ def upsert_scenario(
                     datetime.now().isoformat(),
                     identity_key,
                     datetime.now().isoformat(),
+                    finding_id,
                 ),
             )
             if cur.rowcount == 1:
                 conn.execute("INSERT INTO finding_events (workspace_id, scenario_id, failure_mode, from_state, to_state,"
-                             " note, at) VALUES (?, ?, ?, NULL, 'new', 'first reported', ?)",
-                             (workspace_id, cur.lastrowid, failure_mode, datetime.now().isoformat()))
+                             " note, at, finding_id) VALUES (?, ?, ?, NULL, 'new', 'first reported', ?, ?)",
+                             (workspace_id, cur.lastrowid, failure_mode, datetime.now().isoformat(), finding_id))
             conn.commit()
+            return finding_id
         finally:
             conn.close()
 
@@ -481,7 +564,7 @@ def get_locked_scenarios(workspace_id: int) -> list[dict]:
         rows = conn.execute(
             """
             SELECT id, failure_mode, attack_chain_json, severity, occurrence, detection, rpn, embedding, embed_model,
-                   identity_key, COALESCE(state, 'confirmed') AS state, state_scan_id, state_changed_at
+                   identity_key, finding_id, COALESCE(state, 'confirmed') AS state, state_scan_id, state_changed_at
             FROM scenarios WHERE workspace_id=?
             ORDER BY rpn DESC
             """,
@@ -508,22 +591,22 @@ def get_locked_scenarios(workspace_id: int) -> list[dict]:
 
 
 def update_scenario_embedding(
-    workspace_id: int, failure_mode: str, embedding: bytes, embed_model: str
+    workspace_id: int, finding_id: str, embedding: bytes, embed_model: str
 ) -> None:
     """Replace a locked scenario's embedding (scores stay untouched)."""
     with _lock:
         conn = get_db()
         try:
             conn.execute(
-                "UPDATE scenarios SET embedding=?, embed_model=? WHERE workspace_id=? AND failure_mode=?",
-                (embedding, embed_model, workspace_id, failure_mode),
+                "UPDATE scenarios SET embedding=?, embed_model=? WHERE workspace_id=? AND finding_id=?",
+                (embedding, embed_model, workspace_id, finding_id),
             )
             conn.commit()
         finally:
             conn.close()
 
 
-def set_scenario_state(workspace_id: int, failure_mode: str, state: str, scan_id: int | None = None,
+def set_scenario_state(workspace_id: int, finding_id: str, state: str, scan_id: int | None = None,
                        actor: str | None = None, note: str = "", only_if_state: str | None = None) -> bool:
     """Move a finding to a new lifecycle state and record who or which scan caused it (B-031).
 
@@ -532,32 +615,32 @@ def set_scenario_state(workspace_id: int, failure_mode: str, state: str, scan_id
     with _lock:
         conn = get_db()
         try:
-            row = conn.execute("SELECT id, COALESCE(state, 'confirmed') AS state FROM scenarios"
-                               " WHERE workspace_id=? AND failure_mode=?", (workspace_id, failure_mode)).fetchone()
+            row = conn.execute("SELECT id, failure_mode, COALESCE(state, 'confirmed') AS state FROM scenarios"
+                               " WHERE workspace_id=? AND finding_id=?", (workspace_id, finding_id)).fetchone()
             if row is None or (only_if_state is not None and row["state"] != only_if_state):
                 return False
             now = datetime.now().isoformat()
             conn.execute("UPDATE scenarios SET state=?, state_scan_id=?, state_changed_at=? WHERE id=?",
                          (state, scan_id, now, row["id"]))
             conn.execute("INSERT INTO finding_events (workspace_id, scenario_id, failure_mode, from_state, to_state,"
-                         " scan_id, actor, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                         (workspace_id, row["id"], failure_mode, row["state"], state, scan_id, actor, note, now))
+                         " scan_id, actor, note, at, finding_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (workspace_id, row["id"], row["failure_mode"], row["state"], state, scan_id, actor, note, now, finding_id))
             conn.commit()
             return True
         finally:
             conn.close()
 
 
-def set_identity_key(workspace_id: int, failure_mode: str, identity_key: str) -> None:
+def set_identity_key(workspace_id: int, finding_id: str, identity_key: str) -> None:
     """Record the identity of an existing finding (rows saved before B-031 have none). Never gives two
     findings of a project the same identity."""
     with _lock:
         conn = get_db()
         try:
-            conn.execute("UPDATE scenarios SET identity_key=? WHERE workspace_id=? AND failure_mode=?"
+            conn.execute("UPDATE scenarios SET identity_key=? WHERE workspace_id=? AND finding_id=?"
                          " AND identity_key IS NULL AND NOT EXISTS"
                          " (SELECT 1 FROM scenarios WHERE workspace_id=? AND identity_key=?)",
-                         (identity_key, workspace_id, failure_mode, workspace_id, identity_key))
+                         (identity_key, workspace_id, finding_id, workspace_id, identity_key))
             conn.commit()
         finally:
             conn.close()
@@ -568,7 +651,7 @@ def list_finding_events(workspace_id: int, limit: int = 500) -> list[dict]:
     conn = get_db()
     try:
         rows = conn.execute(
-            "SELECT failure_mode, from_state, to_state, scan_id, actor, note, at FROM finding_events"
+            "SELECT failure_mode, finding_id, from_state, to_state, scan_id, actor, note, at FROM finding_events"
             " WHERE workspace_id=? ORDER BY id DESC LIMIT ?", (workspace_id, limit)).fetchall()
         return [dict(r) for r in reversed(rows)]
     finally:
@@ -581,8 +664,8 @@ def delete_scenarios(workspace_id: int) -> None:
         conn = get_db()
         try:
             now = datetime.now().isoformat()
-            conn.execute("INSERT INTO finding_events (workspace_id, scenario_id, failure_mode, from_state, to_state, note, at)"
-                         " SELECT workspace_id, id, failure_mode, COALESCE(state, 'confirmed'), 'removed', 'unlocked', ?"
+            conn.execute("INSERT INTO finding_events (workspace_id, scenario_id, failure_mode, from_state, to_state, note, at, finding_id)"
+                         " SELECT workspace_id, id, failure_mode, COALESCE(state, 'confirmed'), 'removed', 'unlocked', ?, finding_id"
                          " FROM scenarios WHERE workspace_id=?", (now, workspace_id))
             conn.execute("DELETE FROM scenarios WHERE workspace_id=?", (workspace_id,))
             conn.commit()
@@ -590,19 +673,19 @@ def delete_scenarios(workspace_id: int) -> None:
             conn.close()
 
 
-def delete_scenario(workspace_id: int, failure_mode: str) -> bool:
+def delete_scenario(workspace_id: int, finding_id: str) -> bool:
     """Unlock one scenario (its locked scores are dropped; the next scan re-scores it).
     Returns True if a locked scenario was removed."""
     with _lock:
         conn = get_db()
         try:
-            conn.execute("INSERT INTO finding_events (workspace_id, scenario_id, failure_mode, from_state, to_state, note, at)"
-                         " SELECT workspace_id, id, failure_mode, COALESCE(state, 'confirmed'), 'removed', 'unlocked', ?"
-                         " FROM scenarios WHERE workspace_id=? AND failure_mode=?",
-                         (datetime.now().isoformat(), workspace_id, failure_mode))
+            conn.execute("INSERT INTO finding_events (workspace_id, scenario_id, failure_mode, from_state, to_state, note, at, finding_id)"
+                         " SELECT workspace_id, id, failure_mode, COALESCE(state, 'confirmed'), 'removed', 'unlocked', ?, finding_id"
+                         " FROM scenarios WHERE workspace_id=? AND finding_id=?",
+                         (datetime.now().isoformat(), workspace_id, finding_id))
             cur = conn.execute(
-                "DELETE FROM scenarios WHERE workspace_id=? AND failure_mode=?",
-                (workspace_id, failure_mode),
+                "DELETE FROM scenarios WHERE workspace_id=? AND finding_id=?",
+                (workspace_id, finding_id),
             )
             conn.commit()
             return cur.rowcount > 0
@@ -730,12 +813,14 @@ def save_adjustment(
     justification: str,
     source: str = "manual",
     adjusted_by: str | None = None,
+    finding_id: str | None = None,
 ) -> int:
     """Persist a score adjustment (source: "manual" or "chat"). Returns adjustment id.
 
     An adjustment that takes a Severity >= 9 scenario below 9 is flagged for the audit trail (B-034)."""
     new_rpn = new_s * new_o * new_d
-    current = get_current_severity(workspace_id, failure_mode)
+    finding_id = finding_id or _only_finding_id(workspace_id, failure_mode)
+    current = get_current_severity(workspace_id, finding_id)
     flagged = int(current is not None and lowers_catastrophic_severity(current, new_s))
     with _lock:
         conn = get_db()
@@ -744,16 +829,27 @@ def save_adjustment(
                 """
                 INSERT INTO adjustments
                     (workspace_id, failure_mode, new_s, new_o, new_d, new_rpn, justification, created_at,
-                     source, flagged, adjusted_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     source, flagged, adjusted_by, finding_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (workspace_id, failure_mode, new_s, new_o, new_d, new_rpn,
-                 justification, datetime.now().isoformat(), source or "manual", flagged, adjusted_by),
+                 justification, datetime.now().isoformat(), source or "manual", flagged, adjusted_by, finding_id),
             )
             conn.commit()
             return cur.lastrowid  # type: ignore[return-value]
         finally:
             conn.close()
+
+
+def _only_finding_id(workspace_id: int, failure_mode: str) -> str | None:
+    """The id of the one finding with this name, for a caller that has only the name (never guessed when two share it)."""
+    conn = get_db()
+    try:
+        rows = conn.execute("SELECT finding_id FROM scenarios WHERE workspace_id=? AND failure_mode=?",
+                            (workspace_id, failure_mode)).fetchall()
+        return rows[0]["finding_id"] if len(rows) == 1 else None
+    finally:
+        conn.close()
 
 
 def get_adjustments(workspace_id: int) -> list[dict]:
@@ -762,7 +858,7 @@ def get_adjustments(workspace_id: int) -> list[dict]:
     try:
         rows = conn.execute(
             """
-            SELECT id, failure_mode, new_s, new_o, new_d, new_rpn, justification, created_at,
+            SELECT id, failure_mode, finding_id, new_s, new_o, new_d, new_rpn, justification, created_at,
                    COALESCE(source, 'manual') AS source, COALESCE(flagged, 0) AS flagged, adjusted_by
             FROM adjustments WHERE workspace_id=?
             ORDER BY created_at DESC, id DESC
@@ -774,17 +870,17 @@ def get_adjustments(workspace_id: int) -> list[dict]:
         conn.close()
 
 
-def get_current_severity(workspace_id: int, failure_mode: str) -> int | None:
+def get_current_severity(workspace_id: int, finding_id: str) -> int | None:
     """Severity in force for a scenario: the latest adjustment, else its registry score, else None."""
     conn = get_db()
     try:
         row = conn.execute(
-            "SELECT new_s FROM adjustments WHERE workspace_id=? AND failure_mode=? "
-            "ORDER BY created_at DESC, id DESC LIMIT 1", (workspace_id, failure_mode)).fetchone()
+            "SELECT new_s FROM adjustments WHERE workspace_id=? AND finding_id=? "
+            "ORDER BY created_at DESC, id DESC LIMIT 1", (workspace_id, finding_id)).fetchone()
         if row is None:
             row = conn.execute(
-                "SELECT severity AS new_s FROM scenarios WHERE workspace_id=? AND failure_mode=?",
-                (workspace_id, failure_mode)).fetchone()
+                "SELECT severity AS new_s FROM scenarios WHERE workspace_id=? AND finding_id=?",
+                (workspace_id, finding_id)).fetchone()
         return int(row["new_s"]) if row else None
     finally:
         conn.close()
@@ -961,6 +1057,13 @@ def workspace_exists(workspace_id: int) -> bool:
         conn.close()
 
 
+def _with_finding_ids(workspace_id: int, findings: dict) -> dict:
+    """B-061 (ADR-041): a stored scan with `finding_id` on every finding and child record. Scans stored before ids existed get
+    the id of the registry row they match, else the one the registry backfill would mint, on every read; nothing is rewritten."""
+    from core.findings import ensure_finding_ids
+    return ensure_finding_ids(workspace_id, findings, get_locked_scenarios(workspace_id))
+
+
 def get_latest_snapshot(workspace_id: int) -> dict | None:
     """Most recent snapshot for a project: {id, scan_id, fingerprint, findings, created_at}."""
     conn = get_db()
@@ -975,7 +1078,7 @@ def get_latest_snapshot(workspace_id: int) -> dict | None:
         from core.priority import refresh_bands
         item = dict(row)
         # every reader (UI, chat, PR check, SARIF export) sees today's bands for scans stored before them (B-048)
-        item["findings"] = refresh_bands(json.loads(item.pop("findings_json")))
+        item["findings"] = _with_finding_ids(workspace_id, refresh_bands(json.loads(item.pop("findings_json"))))
         return item
     finally:
         conn.close()
@@ -989,7 +1092,7 @@ def get_snapshot_for_scan(workspace_id: int, scan_id: int) -> dict | None:
             "SELECT id, findings_json FROM scan_snapshots WHERE workspace_id=? AND scan_id=? ORDER BY id DESC LIMIT 1",
             (workspace_id, scan_id),
         ).fetchone()
-        return {"id": row["id"], "findings": json.loads(row["findings_json"])} if row else None
+        return {"id": row["id"], "findings": _with_finding_ids(workspace_id, json.loads(row["findings_json"]))} if row else None
     finally:
         conn.close()
 
@@ -1223,17 +1326,17 @@ def set_proposal_result(proposal_id: int, result: dict) -> None:
 
 
 def create_proposal(thread_id: int, snapshot_id: int | None, kind: str, failure_mode: str,
-                    payload: dict, reason: str) -> int:
+                    payload: dict, reason: str, finding_id: str | None = None) -> int:
     """Record a change proposed by the chat model. Nothing is applied until the user decides."""
     with _lock:
         conn = get_db()
         try:
             cur = conn.execute(
                 """INSERT INTO chat_proposals
-                       (thread_id, snapshot_id, kind, failure_mode, payload_json, reason, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                       (thread_id, snapshot_id, kind, failure_mode, payload_json, reason, created_at, finding_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (thread_id, snapshot_id, kind, failure_mode, json.dumps(payload), reason,
-                 datetime.now().isoformat()),
+                 datetime.now().isoformat(), finding_id),
             )
             conn.commit()
             return cur.lastrowid  # type: ignore[return-value]

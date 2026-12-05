@@ -179,7 +179,7 @@ def test_denied_roles_get_403_on_every_route_they_may_not_use(app, admin):
 
 def test_developer_cannot_apply_a_score_change_or_set_a_key(app, admin):
     dev = _user(admin, "dana", "developer")
-    body = {"workspace_id": 1, "failure_mode": "x", "new_s": 5, "new_o": 5, "new_d": 5, "justification": "because"}
+    body = {"workspace_id": 1, "finding_id": "f_" + "0" * 16, "failure_mode": "x", "new_s": 5, "new_o": 5, "new_d": 5, "justification": "because"}
     assert dev.post("/api/scoring/adjustment", json=body).status_code == 403
     assert dev.put("/api/settings/providers/openai/key", json={"api_key": "k"}).status_code == 403
     assert dev.post("/api/chat/proposals/1/apply").status_code == 403
@@ -192,7 +192,7 @@ def test_security_engineer_may_adjust_scores_and_admin_may_set_keys(app, admin, 
     se = _user(admin, "sam", "security_engineer")
     ws = db.upsert_workspace(SimpleNamespace(customer="c", project="p", function="", business_tier="Tier 1",
                                              user_type="external_customers", business_context=""))
-    body = {"workspace_id": ws, "failure_mode": "x", "new_s": 5, "new_o": 5, "new_d": 5, "justification": "because"}
+    body = {"workspace_id": ws, "finding_id": "f_" + "0" * 16, "failure_mode": "x", "new_s": 5, "new_o": 5, "new_d": 5, "justification": "because"}
     assert se.post("/api/scoring/adjustment", json=body).status_code == 201
     assert se.put("/api/settings/providers/openai/key", json={"api_key": "k"}).status_code == 403
     assert admin.put("/api/settings/providers/openai/key", json={"api_key": "sk-x-1234"}).status_code == 200
@@ -214,7 +214,7 @@ def _workspace():
 def test_adjustment_records_the_signed_in_user(app, admin):
     se = _user(admin, "sam", "security_engineer")
     ws = _workspace()
-    body = {"workspace_id": ws, "failure_mode": "x", "new_s": 5, "new_o": 5, "new_d": 5, "justification": "because"}
+    body = {"workspace_id": ws, "finding_id": "f_" + "0" * 16, "failure_mode": "x", "new_s": 5, "new_o": 5, "new_d": 5, "justification": "because"}
     created = se.post("/api/scoring/adjustment", json=body).json()
     assert created["adjusted_by"] == "sam"
     assert admin.get(f"/api/scoring/adjustments/{ws}").json()[0]["adjusted_by"] == "sam"
@@ -227,7 +227,8 @@ def test_applied_chat_proposal_records_the_signed_in_user(app, admin):
     thread = db.get_or_create_chat_thread(ws)
     snap = db.get_latest_snapshot(ws)
     pid = db.create_proposal(thread["id"], snap["id"], "score_adjustment", "SQL injection",
-                             {"severity": 7, "occurrence": 5, "detection": 5}, "evidence shows it")
+                             {"severity": 7, "occurrence": 5, "detection": 5}, "evidence shows it",
+                             snap["findings"]["failures"][0]["finding_id"])
     r = se.post(f"/api/chat/proposals/{pid}/apply")
     assert r.status_code == 200, r.text
     assert r.json()["proposal"]["decided_by"] == "sam"

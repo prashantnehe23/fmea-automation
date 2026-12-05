@@ -12,7 +12,7 @@ import asyncio
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi.responses import StreamingResponse
 
 from agents.remediator import apply_and_rescan
@@ -118,7 +118,7 @@ async def get_remediation(remediation_id: int):
 class FixRequest(BaseModel):
     workspace_id: int
     scan_id: int                 # the saved scan (db_scan_id in every scan result), not the server's in-memory counter
-    failure_mode: str
+    finding_id: str = Field(..., pattern=r"^f_[0-9a-f]{16}$")        # B-061 (ADR-041): ids only; a name is a 422
     action_id: str
 
 
@@ -141,13 +141,11 @@ def _stored_fix_target(req: FixRequest):
         raise HTTPException(404, "This scan is not stored for this project. Run the scan again to propose fixes.")
     result = snapshot["findings"]
     failures = result.get("failures", [])
-    index = next((i for i, f in enumerate(failures) if f.get("failure_mode") == req.failure_mode), None)
+    index = next((i for i, f in enumerate(failures) if f.get("finding_id") == req.finding_id), None)
     if index is None:
         raise HTTPException(404, "That finding is not part of the stored scan. Reload the page and try again.")
     plans = result.get("remediations", [])
-    plan_row = next((p for p in plans if p.get("failure_mode") == req.failure_mode), None)
-    if plan_row is None and len(plans) == len(failures):
-        plan_row = plans[index]                      # plans stored before names were aligned pair with findings by position
+    plan_row = next((p for p in plans if p.get("finding_id") == req.finding_id), None)
     if plan_row is None:
         raise HTTPException(404, "That finding has no fix actions.")
     corrective, preventive = plan_actions(RemediationPlan(**plan_row))
@@ -172,7 +170,7 @@ async def propose_fix(req: FixRequest):
         raise HTTPException(502, str(exc)) from None
     except (Exception, ProviderBlocked) as exc:
         raise HTTPException(502, scan_error_event(exc)["msg"].replace("The scan failed.", "Proposing the fix failed.")) from None
-    return {"failure_mode": req.failure_mode, "action_id": req.action_id, **proposal}
+    return {"finding_id": req.finding_id, "failure_mode": failure.failure_mode, "action_id": req.action_id, **proposal}
 
 
 @router.post("/api/remediate/decision")
@@ -190,6 +188,6 @@ async def record_fix_decision(req: FixDecision, request: Request):
     clean = lambda text: " ".join(str(text).replace("|", "/").split())[:160]          # model-written text: one line, no separators
     touched = ", ".join(sorted({clean(e["file"]) for e in final["edits"]})) or "none"
     auth.record_event(request.state.user, f"fix_{req.decision}",
-                      f"{clean(req.failure_mode)} | action {clean(req.action_id)} | scan {req.scan_id} | files {touched} | diff sha256 {final['diff_sha256']}")
-    return {"decision": req.decision, "failure_mode": req.failure_mode, "action_id": req.action_id, "diff": final["diff"],
+                      f"{clean(failure.failure_mode)} ({req.finding_id}) | action {clean(req.action_id)} | scan {req.scan_id} | files {touched} | diff sha256 {final['diff_sha256']}")
+    return {"decision": req.decision, "finding_id": req.finding_id, "failure_mode": failure.failure_mode, "action_id": req.action_id, "diff": final["diff"],
             "diff_sha256": final["diff_sha256"], "parse_errors": final["parse_errors"]}

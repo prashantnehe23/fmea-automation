@@ -60,7 +60,8 @@ def stored(monkeypatch, tmp_path):
     wid = db.upsert_workspace(ws)
     result = {"failures": [_failure().model_dump()], "remediations": [_plan().model_dump()], "workspace_id": wid, "db_scan_id": 77}
     db.save_scan_snapshot(wid, 77, "fp-1", result, dict(FILES))
-    return SimpleNamespace(workspace_id=wid, scan_id=77, db=db)
+    fid = db.get_snapshot_for_scan(wid, 77)["findings"]["failures"][0]["finding_id"]      # stored without ids: given on read (B-061)
+    return SimpleNamespace(workspace_id=wid, scan_id=77, db=db, finding_id=fid)
 
 
 @pytest.fixture
@@ -81,7 +82,7 @@ def prompts(monkeypatch):
 
 
 def _body(stored, **kw):
-    base = {"workspace_id": stored.workspace_id, "scan_id": stored.scan_id, "failure_mode": NAME, "action_id": "c1"}
+    base = {"workspace_id": stored.workspace_id, "scan_id": stored.scan_id, "finding_id": stored.finding_id, "action_id": "c1"}
     base.update(kw)
     return base
 
@@ -113,13 +114,14 @@ def test_a_scan_whose_sources_are_not_stored_is_a_409_without_a_model_call(clien
     wid = db.upsert_workspace(SimpleNamespace(customer="N", project="p", function="", business_tier="Tier 1", user_type="external_customers",
                                               business_context="", customer_learning=True))
     db.save_scan_snapshot(wid, 5, "fp", {"failures": [_failure().model_dump()], "remediations": [_plan().model_dump()]}, {})
-    r = client.post("/api/remediate/finding", json={"workspace_id": wid, "scan_id": 5, "failure_mode": NAME, "action_id": "c1"})
+    fid = db.get_snapshot_for_scan(wid, 5)["findings"]["failures"][0]["finding_id"]
+    r = client.post("/api/remediate/finding", json={"workspace_id": wid, "scan_id": 5, "finding_id": fid, "action_id": "c1"})
     assert r.status_code == 409 and "source" in r.json()["detail"].lower() and "scan" in r.json()["detail"].lower()
     assert prompts == []
 
 
 def test_missing_finding_or_action_is_a_plain_404(client, stored, prompts):
-    for body in (_body(stored, failure_mode="Nope"), _body(stored, action_id="zzz")):
+    for body in (_body(stored, finding_id="f_" + "1" * 16), _body(stored, action_id="zzz")):
         r = client.post("/api/remediate/finding", json=body)
         assert r.status_code == 404 and "Traceback" not in r.text
     assert prompts == []

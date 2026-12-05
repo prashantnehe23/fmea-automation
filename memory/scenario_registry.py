@@ -81,14 +81,13 @@ def get_locked_scenarios(workspace_id: int) -> list[dict]:
     if not adjustments:
         return scenarios
 
-    # Most-recent adjustment per failure_mode wins (list is already DESC by created_at)
+    # Most-recent adjustment per finding wins (list is already DESC by created_at)
     latest: dict[str, dict] = {}
     for adj in adjustments:
-        if adj["failure_mode"] not in latest:
-            latest[adj["failure_mode"]] = adj
+        latest.setdefault(adj["finding_id"], adj)
 
     for scenario in scenarios:
-        adj = latest.get(scenario["failure_mode"])
+        adj = latest.get(scenario["finding_id"])
         if adj:
             scenario["severity"]   = adj["new_s"]
             scenario["occurrence"] = adj["new_o"]
@@ -130,37 +129,37 @@ def record_scan_outcome(workspace_id: int, scan_id: int | None, failures: list["
     not count as seeing a new finding again.
     Returns {"new": [...], "confirmed": [...], "regressed": [...], "reconfirmed": [...], "fix_candidates": [...]}.
     """
-    before = {row["failure_mode"]: row for row in locked_before}
-    seen = {f.failure_mode for f in failures}
+    before = {row["finding_id"]: row for row in locked_before}
+    seen = {f.finding_id for f in failures}
     changes: dict[str, list[str]] = {"new": [], "confirmed": [], "regressed": [], "reconfirmed": [], "fix_candidates": []}
 
     for f in failures:
-        row = before.get(f.failure_mode)
+        row = before.get(f.finding_id)
         if row is None:
             changes["new"].append(f.failure_mode)
             continue
         key = finding_identity(f.evidence)
         if key and not row.get("identity_key"):
-            db.set_identity_key(workspace_id, f.failure_mode, key)             # learn the identity of older rows
+            db.set_identity_key(workspace_id, f.finding_id, key)             # learn the identity of older rows
         state = row.get("state", "confirmed")
         rule = {"new": ("confirmed", "seen again", "confirmed"), "fix_candidate": ("confirmed", "reappeared", "reconfirmed"),
                 "fixed": ("regressed", "reported again after a fix", "regressed")}.get(state)
         if rule is None or (state == "new" and not confirm_new):
             continue
-        if db.set_scenario_state(workspace_id, f.failure_mode, rule[0], scan_id, note=rule[1], only_if_state=state):
+        if db.set_scenario_state(workspace_id, f.finding_id, rule[0], scan_id, note=rule[1], only_if_state=state):
             changes[rule[2]].append(f.failure_mode)
 
-    for name, row in before.items():
+    for fid, row in before.items():
         state = row.get("state", "confirmed")
-        if name not in seen and state in FIXABLE_BY_SCAN and db.set_scenario_state(
-                workspace_id, name, "fix_candidate", scan_id, note="not reproduced by this scan", only_if_state=state):
-            changes["fix_candidates"].append(name)
+        if fid not in seen and state in FIXABLE_BY_SCAN and db.set_scenario_state(
+                workspace_id, fid, "fix_candidate", scan_id, note="not reproduced by this scan", only_if_state=state):
+            changes["fix_candidates"].append(row["failure_mode"])
     return changes
 
 
 def fix_candidates(workspace_id: int) -> list[dict]:
     """Findings waiting for a person to confirm that they are fixed."""
-    return [{"failure_mode": r["failure_mode"], "severity": r["severity"], "occurrence": r["occurrence"],
+    return [{"failure_mode": r["failure_mode"], "finding_id": r["finding_id"], "severity": r["severity"], "occurrence": r["occurrence"],
              "detection": r["detection"], "rpn": r["rpn"], "since_scan": r["state_scan_id"]}
             for r in db.get_locked_scenarios(workspace_id) if r["state"] == "fix_candidate"]
 
@@ -214,7 +213,6 @@ def register_new_scenarios(
     and persist it to the scenarios table.  Locked scenarios are left untouched
     (INSERT OR IGNORE in db.upsert_scenario preserves first-run scores).
     """
-    locked_names = {row["failure_mode"] for row in locked}
     embed_model = current_embed_model()
 
     # Re-embed locked rows made by a different embedding model (e.g. provider switch)
@@ -222,7 +220,7 @@ def register_new_scenarios(
         if row.get("embedding") is not None and row.get("embed_model", embed_model) != embed_model:
             try:
                 vec = embed_text(_scenario_text(row["failure_mode"], row.get("attack_chain", [])))
-                db.update_scenario_embedding(workspace_id, row["failure_mode"], vec.tobytes(), embed_model)
+                db.update_scenario_embedding(workspace_id, row["finding_id"], vec.tobytes(), embed_model)
             except Exception:
                 pass  # keep the old embedding; retried on the next scan
 
@@ -248,6 +246,7 @@ def register_new_scenarios(
             embedding=embedding_bytes,
             embed_model=embed_model if embedding_bytes else "",
             identity_key=finding_identity(failure.evidence),
+            finding_id=failure.finding_id or None,
         )
 
 

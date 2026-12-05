@@ -33,9 +33,14 @@ def lock(name, s, o=5, d=5):
     db.upsert_scenario(1, "fp", name, ["a"], s, o, d, s * o * d, b"")
 
 
+def fid(name):
+    """The finding's id (B-061); a well-formed id nobody holds for a name that was never registered."""
+    return next((r["finding_id"] for r in db.get_locked_scenarios(1) if r["failure_mode"] == name), "f_" + "0" * 16)
+
+
 def post(client, name, s, justification, o=5, d=5):
     return client.post("/api/scoring/adjustment", json={
-        "workspace_id": 1, "failure_mode": name, "new_s": s, "new_o": o, "new_d": d,
+        "workspace_id": 1, "finding_id": fid(name), "failure_mode": name, "new_s": s, "new_o": o, "new_d": d,
         "justification": justification})
 
 
@@ -82,9 +87,9 @@ def test_unknown_scenarios_cannot_be_judged_so_they_are_not_blocked(client):
 
 def test_current_severity_follows_the_latest_adjustment(client):
     lock("Card leak", 10)
-    assert db.get_current_severity(1, "Card leak") == 10
+    assert db.get_current_severity(1, fid("Card leak")) == 10
     post(client, "Card leak", 8, REASON)
-    assert db.get_current_severity(1, "Card leak") == 8
+    assert db.get_current_severity(1, fid("Card leak")) == 8
     # already below 9: lowering further is an ordinary adjustment
     assert post(client, "Card leak", 6, "x").json()["flagged"] is False
     # raising it back to 9 and lowering again is flagged again
