@@ -8,6 +8,7 @@ its usage, not the prompt, key or endpoint. In replay a missing entry is a Repla
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
 import os
@@ -28,7 +29,10 @@ class ReplayMiss(RuntimeError):
     """Replay found no recording for this request (the prompt, model or settings changed since it was made)."""
 
 
-_misses: list[ReplayMiss] = []     # B-070: agents may catch the miss and carry on; the stage that saw it still fails
+# B-070: agents may catch a miss and carry on; the stage that saw it still fails. The misses of one stage live in a
+# ContextVar (like core.llm._usage_var), so another scan or stage never sees them; worker threads started with
+# contextvars.copy_context() share the stage's list.
+_misses_var: contextvars.ContextVar[list | None] = contextvars.ContextVar("fmea_replay_misses", default=None)
 _fault_calls = 0                   # B-070: calls seen by the fault injector
 
 
@@ -47,7 +51,6 @@ def _reset() -> None:
     global _entries, _fault_calls
     _entries = None
     _fault_calls = 0
-    _misses.clear()
 
 
 def fault_calls() -> int:
@@ -86,10 +89,19 @@ def inject_fault(provider_id: str, model: str) -> None:
     }[kind]()
 
 
+def begin_stage() -> contextvars.Token:
+    return _misses_var.set([])
+
+
+def end_stage(token: contextvars.Token) -> None:
+    _misses_var.reset(token)
+
+
 def raise_if_missed() -> None:
-    """Called when a stage ends: a recording miss that an agent swallowed still fails the stage."""
-    if _misses:
-        raise _misses.pop(0)
+    """Called when a stage ends normally: a recording miss that an agent swallowed still fails the stage."""
+    misses = _misses_var.get()
+    if misses:
+        raise misses[0]
 
 
 def request_key(provider_id: str, kw: dict) -> str:
@@ -140,7 +152,9 @@ def replay_call(provider_id: str, kw: dict):
     if entry is None:
         miss = ReplayMiss(f"No recording for this request in stage '{current_stage()}' (key {key[:12]}). "
                          "The prompt, model or settings changed; make a new recording.")
-        _misses.append(miss)
+        misses = _misses_var.get()
+        if misses is not None:
+            misses.append(miss)
         raise miss
     time.sleep(entry["duration_s"] * float(os.environ.get("FMEA_LLM_REPLAY_SCALE", "0.02")))
     message = SimpleNamespace(content=entry["text"], refusal="refused" if entry["refusal"] else None)

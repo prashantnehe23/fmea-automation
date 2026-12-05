@@ -80,6 +80,8 @@ def agent_span(agent_name: str):
     t0 = time.perf_counter()
     error_msg: str | None = None
     stage_token = _stage.set(agent_name)
+    from core import llm_replay
+    miss_token = llm_replay.begin_stage()
     try:
         yield
     except ProviderBlocked:
@@ -89,9 +91,9 @@ def agent_span(agent_name: str):
         error_msg = str(exc)
         raise
     else:
-        from core.llm_replay import raise_if_missed
-        raise_if_missed()                  # B-070: a replay miss that an agent swallowed must still fail the stage
+        llm_replay.raise_if_missed()                  # B-070: a replay miss that an agent swallowed must still fail the stage
     finally:
+        llm_replay.end_stage(miss_token)
         _stage.reset(stage_token)
         duration_ms = (time.perf_counter() - t0) * 1000
         after_p, after_c = get_token_usage()

@@ -133,3 +133,57 @@ def test_replay_miss_through_the_real_agent_and_pipeline_fails_naming_the_stage(
     with pytest.raises(llm_replay.ReplayMiss) as e:            # the whole pipeline on an empty recording
         run_fmea("def handler(x):\n    return x\n", persist=False, force_rerun=True)
     assert "surveyor" in str(e.value)
+
+
+def _swallowed_miss_in(stage):
+    with telemetry.agent_span(stage):
+        try:
+            llm.call_llm("never recorded")
+        except Exception:
+            pass
+
+
+def test_an_unswallowed_miss_fails_scan_one_and_scan_two_runs_clean(monkeypatch):
+    record(["one prompt please"])
+    monkeypatch.setenv("FMEA_LLM_MODE", "replay"); llm_replay._reset()
+    with pytest.raises(llm_replay.ReplayMiss):                 # scan 1: the miss is not swallowed
+        with telemetry.agent_span("surveyor"):
+            llm.call_llm("never recorded")
+    with telemetry.agent_span("surveyor"):                     # scan 2, same process: no stale miss
+        assert llm.call_llm("one prompt please").startswith("answer:")
+
+
+def test_a_swallowed_miss_fails_only_its_own_stage_and_scan(monkeypatch):
+    import contextvars
+    import threading
+    record(["one prompt please"])
+    monkeypatch.setenv("FMEA_LLM_MODE", "replay"); llm_replay._reset()
+    with pytest.raises(llm_replay.ReplayMiss):
+        _swallowed_miss_in("stage_a")
+    with telemetry.agent_span("stage_b"):                      # a different stage afterwards is clean
+        llm.call_llm("one prompt please")
+    outcome = {}
+    def other_scan():
+        try:
+            with telemetry.agent_span("other_scan"):
+                llm.call_llm("one prompt please")
+                started.set(); go.wait(5)
+            outcome["other"] = "clean"
+        except llm_replay.ReplayMiss:
+            outcome["other"] = "polluted"
+    started, go = threading.Event(), threading.Event()
+    t = threading.Thread(target=contextvars.copy_context().run, args=(other_scan,))
+    t.start(); started.wait(5)
+    with pytest.raises(llm_replay.ReplayMiss):                 # a miss in this scan while the other is mid-stage
+        _swallowed_miss_in("stage_c")
+    go.set(); t.join()
+    assert outcome["other"] == "clean"
+    # worker threads of one stage share its list: a miss swallowed in a worker fails that stage
+    def worker():
+        try:
+            llm.call_llm("never recorded")
+        except Exception:
+            pass
+    with pytest.raises(llm_replay.ReplayMiss):
+        with telemetry.agent_span("stage_d"):
+            w = threading.Thread(target=contextvars.copy_context().run, args=(worker,)); w.start(); w.join()

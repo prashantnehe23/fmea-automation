@@ -4,4 +4,4 @@ Settings (env): FMEA_LLM_MAX_ATTEMPTS (4), FMEA_LLM_BACKOFF_S (2, exponential wi
 Final error `LLMCallFailed` names stage and attempts, chained to the provider error; `scan_error_event` unwraps it so users keep today's messages.
 Each failed try: +1 call in the scan's counters (`get_retry_count`) and a telemetry row `<stage>:retry` (no schema change). A failed try has no known token count, so spend dollars are not added.
 Fault injection extends `core/llm_replay.py` (FMEA_LLM_FAULT_NTH / _RATE / _SEED / _KIND), active only in record/replay.
-ReplayMiss: recorded when raised; `agent_span` re-raises it at stage end, so swallowing agents still fail the stage (1 site, no agent edits).
+ReplayMiss: recorded in a per-stage ContextVar list; `agent_span` re-raises it at stage end, so swallowing agents still fail the stage (1 site, no agent edits).
