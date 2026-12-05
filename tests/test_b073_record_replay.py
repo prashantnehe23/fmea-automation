@@ -123,12 +123,20 @@ def test_usage_and_spend_equal(monkeypatch):
         assert llm.get_token_usage() == rec_usage and t2.spent_usd == rec_spend > 0
 
 
-def test_replay_duration_follows_scale(monkeypatch):
-    record(["slow one please"], FakeClient(delay=0.5))
-    replay_env(monkeypatch, scale="0.5")        # expect about 0.25 s
-    t0 = time.perf_counter()
+def test_replay_duration_follows_scale(monkeypatch, tmp_path):
+    """The replay asks to wait recorded duration x scale (checked on the sleep it asks for, not on the wall clock, which a
+    loaded runner stretches). That the replay really waits is proven by the sleep being asked for at all."""
+    record(["slow one please"], FakeClient(delay=0.05))
+    recording = tmp_path / "rec" / "calls.jsonl"
+    entry = json.loads(recording.read_text().splitlines()[0])
+    assert entry["duration_s"] >= 0.05                     # the recording kept the call's real duration (a lower bound only)
+    entry["duration_s"] = 0.5                              # a known recorded duration, so the arithmetic is exact
+    recording.write_text(json.dumps(entry) + "\n")
+    replay_env(monkeypatch, scale="0.5")
+    asked = []
+    monkeypatch.setattr(llm_replay, "time", SimpleNamespace(sleep=asked.append))
     llm.call_llm("slow one please")
-    assert 0.25 * 0.75 <= time.perf_counter() - t0 <= 0.25 * 1.25 + 0.15
+    assert len(asked) == 1 and asked[0] == pytest.approx(0.25, abs=1e-9)
 
 
 def test_recording_has_no_secret_prompt_or_key(tmp_path):
