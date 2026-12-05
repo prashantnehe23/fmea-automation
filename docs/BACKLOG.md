@@ -119,7 +119,7 @@ B-068's triage-acceptance metric (P1 for pilots) goes in after R5 once a pilot d
 
 **Engineer gates (not thread work):** B-059 pre-pilot proof run (P0, needs keys and a budget). It runs after R2, R3 and B-091 (B-091 changes prompts, and replay recordings key on prompts) so live runs are bounded in time and cost, and it is the go/no-go for a pilot.
 
-**After both lanes:** B-093 (P2, threat-model hardening), B-095 (P2, scan queue and cancel in the UI), B-081..B-086 (live tier, still proposed), B-067, B-066, B-069, B-072, B-076, B-077, B-078.
+**After both lanes:** B-093 (P2, threat-model hardening), B-095 (P2, scan queue and cancel in the UI), B-096 (P2, project membership screen), B-081..B-086 (live tier, still proposed), B-067, B-066, B-069, B-072, B-076, B-077, B-078.
 
 ### Proposed 2026-12-05 — *B-087, B-080, B-088 and B-079 are now ordered in the two-lane table above; B-081..B-086 still pending engineer review*
 
@@ -638,6 +638,17 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [ ] Chat decision titles reach prompts only inside an untrusted-data block (test)
 - [ ] A secret pasted into business context is redacted before any prompt (test)
 - [ ] Threat model G-2, G-5 and G-6 closed; report in `docs/harness/B-093/`
+
+### B-096 · Project Membership Screen `[ ]` APPROVED 2026-12-05 — P2 (after both lanes) — *follow-up from B-064*
+
+**Why:** B-064 adds project membership and its API (`/api/projects/{id}/members`) but no screen, so admins and project owners would manage members through the API alone.
+
+**Scope:** a members panel on the project page: list members with their project role, add a user, change a role, remove a member. Only admins and project owners see the controls. Uses the B-064 API only; no backend change.
+
+**Acceptance criteria:**
+- [ ] An owner or admin sees the members with their roles and can add, change and remove one (test)
+- [ ] A member or viewer sees no controls (test)
+- [ ] A refused change shows the API's plain message (test)
 
 ### B-095 · Scan Queue, Running Scans and Cancel in the UI `[ ]` APPROVED 2026-12-05 — P2 (after both lanes) — *follow-up from B-060*
 
