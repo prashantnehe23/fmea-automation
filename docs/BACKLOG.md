@@ -506,7 +506,7 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
-### B-061 · Stable Finding Id Across API, UI and Child Records `[ ]` APPROVED 2026-11-23 — P1, *ADR first*
+### B-061 · Stable Finding Id Across API, UI and Child Records `[x]` DONE 2026-12-05 — P1 — *ADR-041 accepted 2026-12-05*
 
 **Why:** routes and the UI address findings by `failure_mode` name (`api/routers/remediation.py`); controls, fix plans and validations are paired to findings by name (B-053 found a bug from this). Tickets, pull requests and reports would carry names into other systems. Design review G2.
 
@@ -514,13 +514,15 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 **Acceptance criteria:**
 - [x] ADR accepted (ADR-041, engineer 2026-12-05)
-- [ ] Two findings with the same name keep their own controls, plans and fixes (test)
-- [ ] A finding renamed to its locked canonical name keeps its id and children (test)
-- [ ] The same finding in two scans has the same id; the fix and decision routes accept only ids (tests)
-- [ ] Stored scans from before the change load with ids (test on a fixture snapshot)
-- [ ] The `scenarios` rebuild runs once on an old-schema database and keeps rows, adjustments, events and chat proposals (test, ADR-041 correction A)
-- [ ] SARIF export carries `finding_id` on every result (test, ADR-041 correction B)
-- [ ] The state route and the score-adjustment route accept only ids; `finding_uri_token` is the one function B-087 imports (tests)
+- [x] Two findings with the same name keep their own controls, plans and fixes (test)
+- [x] A finding renamed to its locked canonical name keeps its id and children (test)
+- [x] The same finding in two scans has the same id; the fix and decision routes accept only ids (tests)
+- [x] Stored scans from before the change load with ids (test on a fixture snapshot)
+- [x] The `scenarios` rebuild runs once on an old-schema database and keeps rows, adjustments, events and chat proposals (test, ADR-041 correction A)
+- [x] SARIF export carries `finding_id` on every result (test, ADR-041 correction B)
+- [x] The state route and the score-adjustment route accept only ids; `finding_uri_token` is the one function B-087 imports (tests)
+
+**Done 2026-12-05 (design: [ADR-041](decisions/ADR-041-stable-finding-id.md); plan and report in `docs/harness/B-061/`):** `finding_id` (`f_` + 16 hex) minted once per finding and stored on its registry row; `core/findings.py` holds the one place it is made (`finding_id_for`), matched (`match_finding_ids`, `ensure_finding_ids`) and exposed for `fmea:` URIs (`finding_uri_token`, B-087). On every finding and child model; the scan pipeline stamps it after names are final; stored snapshots and cached results get ids on read. `scenarios` rebuilt once (UNIQUE per id, not name) with `adjustments`, `finding_events`, `chat_proposals` linked by id. Fix, decision, state and score-adjustment routes take `finding_id` only (a name is 422); chat proposals, SARIF export (`properties.finding_id`, `partialFingerprints["findingId/v1"]`) and the frontend use ids. Tests: `tests/test_finding_id.py`, `tests/test_b061_stable_finding_id.py`, `frontend/src/__tests__/findingId.test.js`; existing tests updated where they sent names. **Not done:** the PR check (`core/pr_check.py`) still compares findings by name; locked scores of two findings that share a name are shared (the actuary looks them up by name); the chat model sees names (it must pass `finding_id` only when two share one); the rebuild was tested on hand-built old-schema databases, not a real install; not checked in a browser; the independent fresh-subagent review was not run (self-review only).
 
 ---
 

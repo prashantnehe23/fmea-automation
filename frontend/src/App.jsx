@@ -124,7 +124,7 @@ async function _migrateHierarchy(localHierarchy, localScanHistory) {
 function applyAdjustments(risks, adjustments) {
   if (!Object.keys(adjustments).length) return risks;
   return risks.map(r => {
-    const a = adjustments[r.name];
+    const a = adjustments[r.finding_id || r.name];
     if (!a) return r;
     return { ...r, s: a.new_s, o: a.new_o, d: a.new_d, rpn: a.new_rpn,
              priority: a.priority || r.priority, priority_reason: `Adjusted by ${a.source ?? 'an expert'}: RPN ${a.new_rpn}`, adjusted: true, original_rpn: r.rpn, adjusted_by: a.source };
@@ -150,7 +150,7 @@ function Workspace({ user, status, onLogout }) {
   const [scanHistory, setScanHistoryState] = useState(init.scanHistory);
   const [scanResult,  setScanResult]       = useState(init.scanResult);
   const [liveScanId,  setLiveScanId]       = useState(init.liveScanId);
-  const [adjustments, setAdjustments]     = useState({});   // failure_mode → latest score adjustment
+  const [adjustments, setAdjustments]     = useState({});   // finding id (else name) → latest score adjustment
 
   // What the role may use of the saved selection, and the scope that follows from it (ADR-034).
   // The project's findings come from that project's own stored scan, so a project switch never shows another project's components.
@@ -209,7 +209,7 @@ function Workspace({ user, status, onLogout }) {
     getScoringAdjustments(wsId)
       .then(rows => {
         const latest = {};
-        for (const row of rows) if (!(row.failure_mode in latest)) latest[row.failure_mode] = row;   // newest first
+        for (const row of rows) { const k = row.finding_id || row.failure_mode; if (!(k in latest)) latest[k] = row; }   // newest first; by finding id (B-061)
         setAdjustments(latest);
       })
       .catch(() => {});   // non-critical: scores simply show as scanned

@@ -335,12 +335,17 @@ def _rebuild_scenarios(conn: sqlite3.Connection) -> None:
     their finding id minted (in row order, so same-name rows get stable ids), old table dropped, new one renamed, then the
     child tables get the id of the finding they name. Runs only while the old constraint is still there. B-062 will
     turn this into a numbered migration."""
-    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='scenarios'").fetchone()
-    if row is None or "UNIQUE(workspace_id, failure_mode)" not in re.sub(r"\s+", " ", row["sql"] or ""):
+    def old_shape() -> bool:
+        row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='scenarios'").fetchone()
+        return row is not None and "UNIQUE(workspace_id, failure_mode)" in re.sub(r"\s+", " ", row["sql"] or "")
+    if not old_shape():
         return
     from core.findings import finding_id_for
     conn.execute("BEGIN IMMEDIATE")
     try:
+        if not old_shape():                      # another connection rebuilt it while this one waited for the write lock
+            conn.execute("ROLLBACK")
+            return
         conn.execute("DROP TABLE IF EXISTS scenarios_new")
         conn.execute(_DDL_SCENARIOS_NEW)
         taken: dict[int, set[str]] = {}

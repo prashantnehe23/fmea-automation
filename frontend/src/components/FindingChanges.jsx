@@ -13,9 +13,9 @@ export default function FindingChanges({ workspaceId, refreshKey, canDecide }) {
   };
   useEffect(load, [workspaceId, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const decide = async (failureMode, state) => {
+  const decide = async (findingId, state) => {
     setError('');
-    try { await setFindingState(workspaceId, failureMode, state); load(); }
+    try { await setFindingState(workspaceId, findingId, state); load(); }
     catch (e) { setError(e.message); }
   };
 
@@ -29,12 +29,12 @@ export default function FindingChanges({ workspaceId, refreshKey, canDecide }) {
         <>
           <p className="font-bold mb-1">{pending.length} finding{pending.length > 1 ? 's' : ''} no longer reproduced. Fixed?</p>
           {pending.map(f => (
-            <div key={f.failure_mode} className="flex items-center gap-2 py-1">
+            <div key={f.finding_id} className="flex items-center gap-2 py-1">
               <span className="flex-1 min-w-0 truncate" title={f.failure_mode}>{f.failure_mode}</span>
               {canDecide && (
                 <>
-                  <button onClick={() => decide(f.failure_mode, 'fixed')} className="font-semibold text-green-700 hover:underline">Confirm fixed</button>
-                  <button onClick={() => decide(f.failure_mode, 'confirmed')} className="font-semibold text-red-700 hover:underline">Still present</button>
+                  <button onClick={() => decide(f.finding_id, 'fixed')} className="font-semibold text-green-700 hover:underline">Confirm fixed</button>
+                  <button onClick={() => decide(f.finding_id, 'confirmed')} className="font-semibold text-red-700 hover:underline">Still present</button>
                 </>
               )}
             </div>

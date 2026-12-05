@@ -243,6 +243,24 @@ def test_ac6_the_scenarios_rebuild_keeps_rows_adjustments_events_and_proposals(m
     assert [r["failure_mode"] for r in db.get_locked_scenarios(1)].count("Card leak") == 3
 
 
+def test_ac6_connections_opened_at_once_rebuild_only_once(monkeypatch, tmp_path):
+    import threading
+    path = tmp_path / "old3.db"
+    old_database(path)
+    monkeypatch.setattr(db, "_DB_PATH", path)
+    seen, errors = [], []
+
+    def open_it():
+        try:
+            seen.append({r["failure_mode"]: r["finding_id"] for r in db.get_locked_scenarios(1)})
+        except Exception as exc:                                  # a second rebuild would drop rows or raise
+            errors.append(exc)
+    threads = [threading.Thread(target=open_it) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert errors == [] and len(seen) == 6 and all(x == seen[0] and len(x) == 2 for x in seen)
+
+
 def test_ac6_the_backfill_gives_same_name_rows_distinct_ids_in_row_order(monkeypatch, tmp_path):
     from core.findings import ensure_finding_ids
     path = tmp_path / "old2.db"
