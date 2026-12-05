@@ -35,7 +35,7 @@ from core.costs import compute_cost
 from core.llm import call_chat, get_model_name, stream_chat
 from core.priority import priority_for
 from core.models import RemediationPlan
-from core.untrusted import as_data_block, model_data_block
+from core.untrusted import as_data_block, clean_business_context, model_data_block
 from core.providers import is_configured, model_supports_tools, provider_for_model
 from core.provider_block import ProviderBlocked, blocked_message
 from core.retention import retention_days
@@ -192,7 +192,8 @@ def _scenario_views(findings: dict, adjustments: dict[str, dict]) -> list[dict]:
 def build_findings_text(findings: dict, adjustments: dict[str, dict]) -> str:
     """Compact, deterministic text of the findings (same input -> same bytes)."""
     ctx = findings.get("context") or {}
-    ws = findings.get("workspace") or {}
+    ws = {**(findings.get("workspace") or {})}
+    ws["business_context"] = clean_business_context(ws.get("business_context"))      # stored before B-093 may still hold a secret
     out = ["## System context"]
     if as_data_block("business_context", ws.get("business_context")):
         out.append("Business context:\n" + as_data_block("business_context", ws.get("business_context")))
@@ -254,14 +255,15 @@ def build_decisions_text(proposals: list[dict]) -> str:
     a dismissed change or claims a pending one was made."""
     if not proposals:
         return ""
-    lines = ["## Your earlier proposals and the user's decisions"]
+    proposed, decided = [], []
     for p in proposals:
         pay = p["payload"]
         what = (f"score change for {p['failure_mode']!r}: S{pay.get('severity')} O{pay.get('occurrence')} "
                 f"D{pay.get('detection')} (RPN {pay.get('rpn')})" if p["kind"] == "score_adjustment"
                 else f"unlock scenario {p['failure_mode']!r}")
-        lines.append(f"- #{p['id']} {what} - {_DECISION_TEXT.get(p['status'], p['status'])}")
-    return "\n".join(lines)
+        proposed.append(f"#{p['id']} {what}")                  # model-written (B-093, G-5): framed as data below
+        decided.append(f"- #{p['id']} {_DECISION_TEXT.get(p['status'], p['status'])}")      # the user's decision: ours, stays outside
+    return "\n".join(["## Your earlier proposals and the user's decisions", model_data_block("proposals", "\n".join(proposed)), *decided])
 
 
 def build_system_prompt(snapshot: dict, files: dict[str, str], adjustments: dict[str, dict],

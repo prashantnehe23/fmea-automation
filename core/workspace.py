@@ -14,7 +14,7 @@ from pathlib import Path
 
 from core import budget
 from core.paths import data_dir
-from core.untrusted import code_block
+from core.untrusted import clean_business_context, code_block
 
 _MEMORY_ROOT = data_dir(Path(__file__).resolve().parents[1] / "memory")
 
@@ -43,6 +43,9 @@ class WorkspaceContext:
     user_type: str              # "external_customers" / "internal_staff" / "b2b"
     business_context: str = ""  # LLM-enriched paragraph (empty until enriched)
     customer_learning: bool = True  # B-092: on by default (engineer's decision); a project opts out in its settings
+
+    def __post_init__(self) -> None:
+        self.business_context = clean_business_context(self.business_context)     # B-093: every route into a prompt or a file
 
     @property
     def display_name(self) -> str:
