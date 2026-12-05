@@ -2,3 +2,4 @@
 -r requirements.txt
 pytest==9.0.3
 jsonschema==4.26.0          # tests validate the SARIF export against the official schema (B-045)
+rdflib==7.6.0             # tests parse the Turtle and JSON-LD exports and compare the graphs (B-087, ADR-040)
