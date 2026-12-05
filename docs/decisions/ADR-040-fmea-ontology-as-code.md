@@ -42,3 +42,4 @@ We have the same problem in miniature, and it will get worse with the live tier:
 
 ## Amendment made during implementation of B-087 part 2 (2026-12-05)
 - **Finding URIs are `fmea:finding-<finding_id>`** (B-061, ADR-041, via `core.findings.finding_uri_token`). The registry and a stored scan export through `registry_triples` / `scan_triples`; chains wait for B-079.
+- Registry rows carry no root-cause domain, so only scan exports include `rootCauseDomain`.

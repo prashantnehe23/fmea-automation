@@ -62,8 +62,10 @@ def test_every_finding_of_a_stored_scan_exports_with_its_child_records(monkeypat
 
 def test_scan_and_registry_agree_on_finding_identity(monkeypatch, tmp_path):
     stored, rows = run(monkeypatch, tmp_path)
-    scan_subjects = {s for s, _, _ in scan_triples(stored)}
-    assert scan_subjects == {s for s, _, _ in registry_triples(rows)}
+    states = {r["finding_id"]: r["state"] for r in rows}
+    scan, registry = set(scan_triples(stored, states)), set(registry_triples(rows))
+    assert {s for s, _, _ in scan} == {s for s, _, _ in registry}
+    assert scan == registry          # no root cause is named in this fixture, and the registry rows carry none
 
 
 def test_a_named_root_cause_domain_is_exported(monkeypatch, tmp_path):
@@ -107,3 +109,43 @@ def test_exports_parse_as_rdf_and_agree(monkeypatch, tmp_path):
     ttl.parse(data=to_turtle(triples), format="turtle")
     jld.parse(data=to_jsonld(triples), format="json-ld")
     assert isomorphic(ttl, jld) and len(ttl) > len(rows) * 4
+
+
+def test_a_stored_scan_export_parses_as_rdf_and_agrees(monkeypatch, tmp_path):
+    import rdflib
+    from rdflib.compare import isomorphic
+    stored, rows = run(monkeypatch, tmp_path)
+    stored["root_causes"][0]["primary"] = "security"
+    triples = scan_triples(stored, {r["finding_id"]: r["state"] for r in rows})
+    ttl, jld = rdflib.Graph(), rdflib.Graph()
+    ttl.parse(data=to_turtle(triples), format="turtle")
+    jld.parse(data=to_jsonld(triples), format="json-ld")
+    assert isomorphic(ttl, jld) and any(p == "rootCauseDomain" for _, p, _ in triples)
+
+
+def test_a_rescan_into_the_same_registry_exports_byte_identical_turtle(monkeypatch, tmp_path):
+    """The first rescan confirms 'new' findings (ADR-019), a real state change; after that identical rescans change nothing."""
+    h = Harness(monkeypatch, tmp_path)
+    found = [failure("Dup", Q1), failure("Other", Q2)]
+    ws = h.scan(found)["workspace_id"]
+    def export():
+        return exports(registry_triples(db.get_locked_scenarios(ws)))
+    new = registry_triples(db.get_locked_scenarios(ws))
+    h.scan(list(reversed(found)), code="code v2")                       # same findings, found again, in another order
+    confirmed = export()
+    assert {t for t in new if t[1] != "lifecycleState"} == {t for t in registry_triples(db.get_locked_scenarios(ws)) if t[1] != "lifecycleState"}
+    h.scan(found, code="code v3")
+    assert export() == confirmed
+    assert '"confirmed"' in confirmed[1] and '"new"' not in confirmed[1]
+
+
+def test_export_time_is_linear_not_quadratic():
+    """5,000 findings took 6.9 s with the per-entity row scan and 0.12 s grouped; the bound sits between the two."""
+    import time
+    rows = [{"finding_id": f"f_{i:016x}", "failure_mode": f"F{i}", "severity": 8, "occurrence": 5, "detection": 4, "state": "new"}
+            for i in range(5000)]
+    triples = registry_triples(rows)
+    start = time.perf_counter()
+    to_turtle(triples)
+    to_jsonld(triples)
+    assert time.perf_counter() - start < 3

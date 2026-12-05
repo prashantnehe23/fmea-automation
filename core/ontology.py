@@ -111,7 +111,7 @@ def _prepare(triples, vocab):
     validate(triples, vocab)
     rows = {(s, p, o if vocab["predicates"][p]["range"] in vocab["classes"] else _term(o),
              vocab["predicates"][p]["range"] in vocab["classes"], o) for s, p, o in triples}
-    return vocab, sorted(rows, key=lambda r: (r[0], r[1], r[2])),
+    return vocab, sorted(rows, key=lambda r: (r[0], r[1], r[2]))
 
 
 def to_triples(triples, vocab: dict | None = None) -> str:
