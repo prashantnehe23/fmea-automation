@@ -1,0 +1,64 @@
+{
+  "version": "0.1.0",
+  "namespace": "urn:fmea:",
+  "classes": [
+    "Project", "Workspace", "Component", "CodeLocation", "TrustBoundary", "DataStore", "Secret",
+    "Finding", "Chain", "Detection", "TelemetryEvent", "Incident", "Remediation", "Evidence"
+  ],
+  "datatypes": {
+    "string": {"base": "string"},
+    "integer": {"base": "integer"},
+    "sod": {"base": "integer", "min": 1, "max": 10, "adr": "ADR-020"},
+    "probability": {"base": "number", "min": 0, "max": 1}
+  },
+  "vocabularies": {
+    "root_cause_domain": {"source": "root_cause_domains", "adr": "ADR-016"},
+    "lifecycle_state": {"source": "lifecycle_states", "adr": "ADR-019"},
+    "precondition_effect": {
+      "provisional": true,
+      "adr": "ADR-037 (Draft)",
+      "values": [
+        "artifact-swapped", "code-exec-with-token", "evidence", "path-controlled", "proof-signed",
+        "release-published", "secret-disclosed", "trust_boundary"
+      ]
+    }
+  },
+  "predicates": {
+    "label": {"domain": ["*"], "range": "string"},
+    "partOf": {"domain": ["Workspace"], "range": "Project"},
+    "inWorkspace": {"domain": ["Component"], "range": "Workspace"},
+    "crossesBoundary": {"domain": ["Component"], "range": "TrustBoundary"},
+    "accesses": {"domain": ["Component"], "range": "DataStore"},
+    "holds": {"domain": ["DataStore"], "range": "Secret"},
+    "file": {"domain": ["CodeLocation", "Evidence"], "range": "string"},
+    "line": {"domain": ["CodeLocation", "Evidence"], "range": "integer"},
+    "quote": {"domain": ["Evidence"], "range": "string"},
+    "foundAt": {"domain": ["Finding"], "range": "CodeLocation"},
+    "affects": {"domain": ["Finding"], "range": "Component"},
+    "rootCauseDomain": {"domain": ["Finding"], "range": "vocab:root_cause_domain"},
+    "lifecycleState": {"domain": ["Finding"], "range": "vocab:lifecycle_state"},
+    "severity": {"domain": ["Finding"], "range": "sod"},
+    "occurrence": {"domain": ["Finding"], "range": "sod"},
+    "detectability": {"domain": ["Finding"], "range": "sod"},
+    "precondition": {"domain": ["Finding"], "range": "vocab:precondition_effect", "provisional": true},
+    "effect": {"domain": ["Finding"], "range": "vocab:precondition_effect", "provisional": true},
+    "hasEvidence": {"domain": ["Finding", "Chain", "Detection"], "range": "Evidence"},
+    "confidence": {"domain": ["Chain", "Detection"], "range": "probability"},
+    "hasStep": {"domain": ["Chain"], "range": "Finding"},
+    "detects": {"domain": ["Detection"], "range": "Finding"},
+    "remediates": {"domain": ["Remediation"], "range": "Finding"},
+    "observedAt": {"domain": ["TelemetryEvent"], "range": "CodeLocation"},
+    "involves": {"domain": ["Incident"], "range": "TelemetryEvent"}
+  },
+  "mappings": {
+    "sarif": {
+      "adr": "ADR-028",
+      "Finding": "result",
+      "CodeLocation": "location.physicalLocation",
+      "Evidence": "result.codeFlows / location snippet",
+      "rootCauseDomain": "properties.rootCauseDomain"
+    },
+    "cbom": {"adr": "B-080", "status": "planned", "note": "Secret and DataStore align with CycloneDX cryptographic-asset components when B-080 lands"},
+    "ocsf": {"adr": "B-081", "status": "planned", "note": "TelemetryEvent and Incident align with OCSF events when B-081 lands"}
+  }
+}

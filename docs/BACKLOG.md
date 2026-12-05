@@ -1915,11 +1915,13 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 
 **Acceptance criteria:**
 - [x] ADR-040 accepted before implementation (engineer, 2026-12-05)
-- [ ] Ontology versioned as code; changes only via PR with validation tests green (B-058 CI)
-- [ ] Registry export: every finding/chain exports as triples + Turtle; identical rescans produce byte-identical Turtle (determinism test)
-- [ ] Adding a root-cause domain (ADR-016) changes no instance records (test)
-- [ ] Validation rejects a triple violating the type system (negative test)
-- [ ] Report in `docs/harness/B-087/`
+- [x] Ontology versioned as code; changes only via PR with validation tests green (B-058 CI) — part 1: `tests/test_ontology.py::test_vocab_matches_the_latest_version_lock_entry` and `test_version_lock_versions_are_unique_and_increasing` prove the version-bump discipline (vocabulary or controlled-vocabulary change without a new `VERSIONS.lock` entry fails CI). "Only via PR" is a repository setting, which the tests cannot prove
+- [ ] Registry export: every finding/chain exports as triples + Turtle; identical rescans produce byte-identical Turtle (determinism test) — **part 2**. Part 1 proves serializer determinism on fixtures only (`test_serializers_are_byte_identical_for_identical_input_in_any_order`); well-formed Turtle/JSON-LD is verified by `test_turtle_and_jsonld_parse_to_the_same_graph` and `test_literal_escaping_round_trips_through_a_parser` (test-only `rdflib==7.6.0`, engineer-approved 2026-12-05)
+- [x] Adding a root-cause domain (ADR-016) changes no instance records (test) — part 1: `test_adding_a_domain_changes_no_instance_output`
+- [x] Validation rejects a triple violating the type system (negative test) — part 1: `test_validator_rejects_type_violations` (16 cases), `test_serializers_refuse_invalid_triples`
+- [ ] Report in `docs/harness/B-087/` — part 1 report written; final report in part 2
+
+**Part 1 DONE 2026-12-05:** `docs/ontology/` (vocab JSON, README, VERSIONS.lock), `core/ontology.py` (validator, `finding_uri` seam with `TODO(B-061)`, triples/Turtle/JSON-LD), `tests/test_ontology.py`. No B-061 code or API route touched; catalog gating, resolver and degree caps stay in B-088.
 
 **Delivery split (engineer, 2026-12-05):** B-087 starts now in parallel with B-061. Part 1 (now): `docs/ontology/` vocabulary, TBox/ABox split, validation tests, triple/Turtle/JSON-LD serializer over a finding-URI function. Part 2 (after B-061 lands): finding URIs from the B-061 stable `finding_id`, then the determinism and export criteria on real registry data.
 
