@@ -22,6 +22,8 @@ from pydantic import BaseModel, Field
 from api.schemas import WorkspaceIn, serialize_result
 from api.sse import sse_event
 from core.llm_errors import scan_error_event
+from core import budget
+from core.budget import BudgetReached
 from core.provider_block import ProviderBlocked
 from api.store import build_workspace, next_scan_id, scan_store
 from core import auth, repo_credentials
@@ -52,6 +54,7 @@ class GithubScanRequest(BaseModel):
     max_batches: int = Field(DEFAULT_MAX_BATCHES, ge=1, le=10)   # passes over a large repository (cost ceiling)
     force_rerun: bool = False
     selected_files: list[str] | None = None
+    max_spend_usd: float | None = Field(None, gt=0)   # B-063: lowers this scan's ceiling; never raises it
     discovery: str = Field("scenarios", pattern="^(scenarios|paths)$")   # 'paths': exploit paths across components (B-028 phase B)
 
 
@@ -171,7 +174,7 @@ async def github_scan(req: GithubScanRequest, request: Request):
         loop = asyncio.get_running_loop()
         fut = loop.run_in_executor(
             None,
-            lambda: run_fmea(
+            lambda: budget.run_scan(req.max_spend_usd, ws, run_fmea,
                 code,
                 max_failure_modes=req.max_failure_modes,
                 force_rerun=req.force_rerun,
@@ -193,7 +196,7 @@ async def github_scan(req: GithubScanRequest, request: Request):
 
         try:
             result = fut.result()
-        except (Exception, ProviderBlocked) as exc:
+        except (Exception, ProviderBlocked, BudgetReached) as exc:
             yield sse_event(scan_error_event(exc), event="error")
             return
 

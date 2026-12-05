@@ -9,6 +9,7 @@ at most the one call in flight when it was reached, never by a second one.
 from __future__ import annotations
 
 import contextvars
+import functools
 import threading
 from contextlib import contextmanager
 
@@ -62,3 +63,81 @@ def record(model: str, prompt_tokens: int, completion_tokens: int) -> None:
             tracker.reached = True
     if over:
         raise BudgetReached(f"The spend limit of ${tracker.limit_usd:.2f} was reached.")
+
+
+# ── B-063: a ceiling on every kind of work ────────────────────────────────────────────────────────────────────────
+# `scan` and `request` ceilings come from settings (admin-only to change). Work that already runs inside a limit (the
+# pull-request check sets its own) keeps that limit: an inner ceiling never replaces an outer one.
+
+def default_ceiling(kind: str, requested: float | None = None) -> float:
+    from core.settings import get_setting
+    limit = float(get_setting(f"spend_ceiling_{kind}_usd"))
+    return min(limit, requested) if requested is not None and requested > 0 else limit
+
+
+def new_tracker(kind: str, requested: float | None = None) -> Tracker:
+    return Tracker(default_ceiling(kind, requested))
+
+
+@contextmanager
+def using(tracker: Tracker):
+    """Make *tracker* the active one for the block (set and reset in one call, so it is safe in any thread)."""
+    token = _tracker.set(tracker)
+    try:
+        yield tracker
+    finally:
+        _tracker.reset(token)
+
+
+@contextmanager
+def ceiling(kind: str, requested: float | None = None):
+    existing = _tracker.get()
+    if existing is not None:
+        yield existing
+    else:
+        with using(new_tracker(kind, requested)) as tracker:
+            yield tracker
+
+
+class DailyLimitReached(BudgetReached):
+    """The project has used its spend for today; a new scan is refused before anything is spent."""
+
+
+def day_allowance(workspace_id: int) -> float:
+    """What the project may still spend today; raises DailyLimitReached when nothing is left."""
+    from core.settings import get_setting
+    from memory import spend_log
+    day_limit, spent = float(get_setting("spend_ceiling_day_usd")), spend_log.spend_today(workspace_id)
+    if spent >= day_limit:
+        raise DailyLimitReached(f"This project has used its daily spend limit (${day_limit:.2f}; ${spent:.2f} spent today). "
+                                "Try again tomorrow, or ask an administrator to raise the limit in Settings.")
+    return day_limit - spent
+
+
+def run_scan(requested: float | None, project, fn, *args, **kwargs):
+    """Run a scan under its ceiling and the project's daily ceiling: refuse it when today's spend is used up, cap it at
+    what is left of the day, and add what it spent to the day's total."""
+    import memory.db as db
+    from memory import spend_log
+    workspace_id = db.upsert_workspace(project) if project is not None else None
+    if workspace_id is not None:
+        left = day_allowance(workspace_id)
+        requested = min(requested, left) if requested else left
+    with ceiling("scan", requested) as tracker:
+        before = tracker.spent_usd
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            if workspace_id is not None:
+                spend_log.add_spend(workspace_id, tracker.spent_usd - before)
+
+
+def guarded(kind: str):
+    """Decorator: run the function under the *kind* ceiling unless a limit is already active."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            with ceiling(kind):
+                return fn(*args, **kwargs)
+        return inner
+    return wrap

@@ -18,6 +18,8 @@ from fastapi.responses import StreamingResponse
 from api.schemas import ScanRequest, serialize_result
 from api.sse import sse_event
 from core.llm_errors import scan_error_event
+from core import budget
+from core.budget import BudgetReached
 from core.provider_block import ProviderBlocked
 from api.store import build_workspace, next_scan_id, scan_store
 from core.chat import persist_scan_for_chat
@@ -49,7 +51,7 @@ async def submit_scan(req: ScanRequest):
         loop = asyncio.get_running_loop()
         fut = loop.run_in_executor(
             None,
-            lambda: run_fmea(
+            lambda: budget.run_scan(req.max_spend_usd, ws, run_fmea,
                 req.code,
                 max_failure_modes=req.max_failure_modes,
                 force_rerun=req.force_rerun,
@@ -71,7 +73,7 @@ async def submit_scan(req: ScanRequest):
 
         try:
             result = fut.result()
-        except (Exception, ProviderBlocked) as exc:
+        except (Exception, ProviderBlocked, BudgetReached) as exc:
             yield sse_event(scan_error_event(exc), event="error")
             return
 

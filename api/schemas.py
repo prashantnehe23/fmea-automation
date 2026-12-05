@@ -47,6 +47,13 @@ class ReasoningPatch(BaseModel):
     level: str
 
 
+class SpendPatch(BaseModel):
+    """B-063: the spend ceilings, in USD; fields left out stay as they are."""
+    scan_usd: float | None = Field(None, gt=0, le=10000)
+    request_usd: float | None = Field(None, gt=0, le=10000)
+    day_usd: float | None = Field(None, gt=0, le=10000)
+
+
 class ApiKeyBody(BaseModel):
     api_key: str
 
@@ -74,6 +81,7 @@ class ScanRequest(BaseModel):
     max_failure_modes: int | None = None     # None = no cap on what is reported (B-028 phase 0)
     force_rerun: bool = False
     discovery: str = Field("scenarios", pattern="^(scenarios|paths)$")   # 'paths': exploit paths across components (B-028 phase B)
+    max_spend_usd: float | None = Field(None, gt=0)   # B-063: lowers this scan's ceiling; never raises it
 
 
 class RemediateRequest(BaseModel):

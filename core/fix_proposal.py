@@ -16,6 +16,7 @@ import json
 import re
 from pathlib import PurePosixPath
 
+from core import budget
 from core.untrusted import model_data_block
 from core.llm import call_llm, extract_json_text
 
@@ -261,6 +262,7 @@ def apply_final(edits, shown: dict[str, str], spans=None) -> dict:
 
 # ── the proposal ──────────────────────────────────────────────────────────────
 
+@budget.guarded("request")      # B-063
 def propose(failure, action, files: dict[str, str]) -> dict:
     shown, label = pick_context(failure, files)
     if not shown:

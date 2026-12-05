@@ -13,7 +13,8 @@ from agents.scenario_linkage import run_scenario_linkage
 from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
-from core import crypto_scan
+from core import budget, crypto_scan, partial_result
+from core.partial_result import ScanProgress
 from core.line_numbers import number_lines
 from core.batch_merge import merge_contexts, merge_failures, merge_linkage
 from core.llm import get_call_count, get_model_name, get_salvage_count, reset_call_count
@@ -104,13 +105,27 @@ def _has_pending_imports(workspace) -> bool:
     return bool(wid and _db.pending_imported_findings(wid))
 
 
-def run_fmea(
+@budget.guarded("scan")      # B-063: no scan runs without a spend ceiling (the pull-request check sets its own)
+def run_fmea(code: str, *, keep_partial: bool = True, **kwargs) -> dict:
+    """run_fmea below, with a spend ceiling: when it is reached the findings so far come back (B-063, core/partial_result.py).
+    keep_partial=False lets BudgetReached propagate (the pull-request check handles it itself)."""
+    progress = ScanProgress(kwargs.pop("on_progress", None))
+    try:
+        return _run_fmea(code, progress=progress, **kwargs)
+    except budget.BudgetReached as exc:
+        if not keep_partial:
+            raise
+        clear_scan_context()
+        return partial_result.build(exc, progress, code, kwargs.get("scope"), kwargs.get("workspace"))
+
+
+def _run_fmea(
     code: str,
     *,
     max_failure_modes: int | None = DEFAULT_MAX_FAILURE_MODES,
     force_rerun: bool = False,
     workspace=None,
-    on_progress=None,
+    progress: ScanProgress | None = None,
     scope: dict | None = None,
     batches: list[str] | None = None,
     persist: bool = True,
@@ -152,6 +167,7 @@ def run_fmea(
             return cached
 
     # ── Reset call counter for this run ───────────────────────────────────────
+    progress = progress or ScanProgress()
     reset_call_count()
 
     # ── Business context from workspace ───────────────────────────────────────
@@ -184,7 +200,7 @@ def run_fmea(
     if discovery == "paths":
         from core.chat import split_code_blob
         from core.github_fetcher import file_block
-        if on_progress: on_progress("paths")
+        progress.enter("paths")
         files = split_code_blob("\n\n".join(parts))
         with agent_span("paths"):
             found = discover_exploit_paths(files)
@@ -197,17 +213,19 @@ def run_fmea(
             discovery_report = {"mode": "scenarios", "note": "no entry points, sinks or guard files found to hunt in; the brainstorm ran instead"}
     prompt_codes = [number_lines(c) for c in parts]
     multi = len(parts) > 1
+    progress.record(parts=len(parts), discovery=discovery_report, workspace_id=workspace_id)
 
-    if on_progress: on_progress("surveyor")
+    progress.enter("surveyor")
     with agent_span("surveyor"):
         contexts = [run_surveyor(pc, business_context=biz_ctx) for pc in prompt_codes]
     context = merge_contexts(contexts) if multi else contexts[0]
+    progress.record(context=context)
 
     if found is not None:
         reportable = found.reportable()
         per_batch = [paths_to_failures([p for p in reportable if found.packet_of.get(_path_key(p)) == i]) for i in range(len(parts))]
     else:
-        if on_progress: on_progress("saboteur")
+        progress.enter("saboteur")
         with agent_span("saboteur"):
             per_batch = [
                 run_saboteur(
@@ -245,7 +263,8 @@ def run_fmea(
             where = _where(f.evidence)
             origin.append(next((i for i, c in enumerate(parts) if where and where[0] in c), 0))
 
-    if on_progress: on_progress("controls")
+    progress.record(failures=failures)
+    progress.enter("controls")
     with agent_span("controls"):
         reports, controls = [], [None] * len(failures)
         for i, pc in enumerate(prompt_codes):
@@ -261,7 +280,8 @@ def run_fmea(
     # Root cause (B-029): where each finding's lasting fix lives; the preventive agent is shaped by it. It runs before the
     # actuary because it needs only the findings and controls, and so that an imported finding that repeats one of
     # ours (same CWE, same place) is dropped before it is scored (B-045).
-    if on_progress: on_progress("root_cause")
+    progress.record(controls=controls, scenario_linkage=scenario_linkage)
+    progress.enter("root_cause")
     with agent_span("root_cause"):
         root_causes = []
         for s_, e_ in _chunks(len(failures)):
@@ -282,7 +302,8 @@ def run_fmea(
         failures[k] = failures[k].model_copy(update={"finding_id": fid, **({"failure_mode": row["failure_mode"]} if row else {})})
 
     # Single batched actuary call — locked scenarios short-circuit (no LLM call)
-    if on_progress: on_progress("actuary")
+    progress.record(failures=failures, controls=controls, root_causes=root_causes)
+    progress.enter("actuary")
     with agent_span("actuary"):
         risks = []
         for s_, e_ in _chunks(len(failures)):
@@ -293,7 +314,8 @@ def run_fmea(
             )
 
     # Per-failure SRE (complex plans benefit from focused attention)
-    if on_progress: on_progress("sre")
+    progress.record(risks=risks)
+    progress.enter("sre")
     with agent_span("sre"):
         by_risk = sorted(range(len(risks)), key=lambda k: -risks[k].rpn)
         planned = set(by_risk[:MAX_REMEDIATION_PLANS])
@@ -307,7 +329,8 @@ def run_fmea(
         skipped_plans = [failures[k].failure_mode for k in range(len(failures)) if k not in planned]
 
     # ── Validator (single batched call) ────────────────────────────────────────
-    if on_progress: on_progress("validator")
+    progress.record(remediations=remediations)
+    progress.enter("validator")
     with agent_span("validator"):
         validations = []
         for s_, e_ in _chunks(len(failures)):
@@ -382,12 +405,16 @@ def run_fmea(
     )
 
     # ── LLM-as-judge (single batched call) ────────────────────────────────────
+    progress.record(failures=failures, controls=controls, risks=risks, root_causes=root_causes, remediations=remediations,
+                    validations=validations, scenario_linkage=scenario_linkage)
+    progress.enter("llm_judge", announce=False)
     with agent_span("llm_judge"):
         # The judge rates the run as a whole from a sample: the highest-risk findings, at most one chunk
         top = sorted(range(len(risks)), key=lambda k: -risks[k].rpn)[:AGENT_CHUNK] if len(risks) > AGENT_CHUNK else None
         judge_verdicts = (run_llm_judge(failures, risks, validations, remediations) if top is None else run_llm_judge(
             [failures[k] for k in sorted(top)], [risks[k] for k in sorted(top)],
             [validations[k] for k in sorted(top)], [remediations[k] for k in sorted(top)]))
+    progress.record(judge_verdicts=judge_verdicts)
 
     # ── Eval persistence + drift detection ────────────────────────────────────
     drift_alerts = []
@@ -408,7 +435,7 @@ def run_fmea(
     lifecycle_changes: dict = {}
     pending_fixes: list[dict] = []
     if workspace_id and persist:
-        if on_progress: on_progress("registry")
+        progress.enter("registry")
         register_new_scenarios(workspace_id, fingerprint, failures, risks, locked)
         import json as _json
         try:
@@ -441,7 +468,7 @@ def run_fmea(
             logging.getLogger(__name__).warning("finding lifecycle bookkeeping failed", exc_info=True)
             lifecycle_changes, pending_fixes = {}, []     # lifecycle bookkeeping must never fail a scan
 
-    if on_progress: on_progress("eval")
+    progress.enter("eval")
 
     # ── Assemble result ────────────────────────────────────────────────────────
     result = {

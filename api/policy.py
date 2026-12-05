@@ -53,6 +53,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("GET", "/api/settings/model"): "read",
     ("GET", "/api/settings/reasoning"): "read",
     ("GET", "/api/settings/providers"): "read",
+    ("GET", "/api/settings/spend"): "read",
     ("GET", "/api/chat/{workspace_id}"): "read",
     # scans and fixes
     ("POST", "/api/scan"): "scan",
@@ -81,6 +82,7 @@ POLICY: dict[tuple[str, str], str] = {
     # settings and keys
     ("PATCH", "/api/settings/model"): "settings",
     ("PATCH", "/api/settings/reasoning"): "settings",
+    ("PATCH", "/api/settings/spend"): "settings",      # B-063: only administrators raise the ceilings
     ("PUT", "/api/settings/providers/{provider_id}/key"): "settings",
     ("PUT", "/api/settings/providers/{provider_id}/endpoint"): "settings",
     ("POST", "/api/settings/models/custom"): "settings",
