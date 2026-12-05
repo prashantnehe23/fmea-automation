@@ -54,3 +54,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-060 | Build / Verify | ADR-042 accepted; scan jobs, bounded queue, reserved PR slot, cancel, restart recovery, atomic end-of-scan commit; 17 tests; self-review only |
 | 2026-12-05 | B-080 phase 2a | Design / Build / Verify | crypto stage, context pass, OSV enricher, manifest versions, vocabulary 0.3.0; default of OSV lookup pending engineer; 2b and 2c open |
 | 2026-12-05 | B-080 phase 2b | Design / Build / Verify | agility policy (API only), deterministic stubs, CBOM per release; criteria for stubs and release CBOM ticked; 2c next |
+| 2026-12-05 | B-080 phase 2c | Design / Build / Verify | separate quantum_exposure rating (engineer option 1), register unchanged; vocabulary 0.4.0; ADR-038 dated decision; all B-080 criteria ticked |

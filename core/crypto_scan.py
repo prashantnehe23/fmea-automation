@@ -398,7 +398,10 @@ def scan_for_pipeline(code: str, scope: dict | None, workspace_id: int | None, p
         inventory = scan(files_from_code(code, scope), (scope or {}).get("secrets"), previous, policy=policy)
         from core import crypto_stubs
         inventory["stubs"] = crypto_stubs.stubs_for(inventory)
-        return {**inventory, **{k: v for k, v in (extra or {}).items() if k in ("context", "enrichment")}}
+        merged = {**inventory, **{k: v for k, v in (extra or {}).items() if k in ("context", "enrichment")}}
+        from core import crypto_exposure
+        merged["quantum_exposure"] = crypto_exposure.rate(merged)       # a separate rating; the register is untouched (B-080 2c)
+        return merged
     except Exception:
         _log.warning("crypto scan failed", exc_info=True)
         return {"error": "The crypto inventory could not be built for this scan."}
@@ -411,8 +414,11 @@ def to_triples(inventory: dict, vocab: dict | None = None) -> list:
     vocab = vocab or ontology.load_vocab()
     table = vocab["crypto_standards"]["algorithms"]
     out = []
+    rated = {r["asset"]: r["rating"] for r in inventory.get("quantum_exposure", [])}
     for asset in inventory["assets"]:
         uri = ontology.entity_uri("CryptoAsset", asset["id"], vocab)
+        if asset["id"] in rated:
+            out.append((uri, "quantumExposure", rated[asset["id"]]))
         name = asset["algorithm"] or asset["library"]
         out += [(uri, "label", f"{name} in {asset['symbol'] or asset['file']}"), (uri, "source", asset["source"])]
         if asset["purpose"]:

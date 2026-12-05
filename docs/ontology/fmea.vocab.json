@@ -1,5 +1,5 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "namespace": "urn:fmea:",
   "classes": [
     "Project", "Workspace", "Component", "CodeLocation", "TrustBoundary", "DataStore", "Secret",
@@ -19,6 +19,7 @@
     "crypto_source": {"adr": "ADR-038", "values": ["code", "dependency"]},
     "data_lifetime": {"adr": "ADR-038", "values": ["long", "medium", "short"]},
     "exposure": {"adr": "ADR-038", "values": ["internal", "internet", "offline", "unknown"]},
+    "quantum_exposure": {"adr": "ADR-038", "values": ["high", "low", "medium"]},
     "yes_no": {"adr": "ADR-038", "values": ["no", "yes"]},
     "standard_status": {"adr": "ADR-038", "values": ["PQC-native", "approved-classical", "deprecated", "legacy-classical", "transitional-hybrid"]},
     "precondition_effect": {
@@ -64,6 +65,7 @@
     "library": {"domain": ["CryptoAsset"], "range": "string"},
     "dataLifetime": {"domain": ["CryptoAsset"], "range": "vocab:data_lifetime", "source": "model context pass (B-080 phase 2)"},
     "exposure": {"domain": ["CryptoAsset"], "range": "vocab:exposure", "source": "model context pass (B-080 phase 2)"},
+    "quantumExposure": {"domain": ["CryptoAsset"], "range": "vocab:quantum_exposure", "source": "deterministic rule (B-080 phase 2c)"},
     "securityRelevant": {"domain": ["CryptoAsset"], "range": "vocab:yes_no", "source": "model context pass (B-080 phase 2)"}
   },
   "mappings": {

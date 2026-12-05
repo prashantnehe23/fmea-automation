@@ -40,9 +40,9 @@ class Model:
 
 # --- vocabulary and manifests ---------------------------------------------------------------------------------
 
-def test_the_vocabulary_is_0_3_0_with_the_context_predicates():
+def test_the_vocabulary_has_had_the_context_predicates_since_0_3_0():
     vocab = ontology.load_vocab()
-    assert vocab["version"] == "0.3.0"
+    assert tuple(int(n) for n in vocab["version"].split(".")) >= (0, 3, 0)
     assert {"dataLifetime", "exposure", "securityRelevant"} <= set(vocab["predicates"])
 
 
