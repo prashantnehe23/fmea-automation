@@ -693,6 +693,7 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [x] Authentication, provider-block and budget errors are not retried (test) — `tests/test_b070_retry_policy.py::test_non_transient_errors_are_not_retried, test_provider_block_and_budget_are_not_retried`
 - [x] Every retry appears in telemetry and in the scan's spend (test) — `tests/test_b070_retry_policy.py::test_retries_appear_in_telemetry_and_in_scan_calls`
 - [x] Added with the anchor (2026-12-05): fault injection (ADR-036 point 9) and a replay miss never swallowed — `test_replay_miss_is_not_retried`, `test_replay_miss_through_the_real_agent_and_pipeline_fails_naming_the_stage`. Code: `core/llm.py`, `core/llm_replay.py`, `core/telemetry.py` (B-070).
+- [x] **Defaults, engineer-confirmed 2026-12-05:** 300 s timeout per request (`FMEA_LLM_TIMEOUT_S`), 4 attempts (`FMEA_LLM_MAX_ATTEMPTS`), 2 s base backoff doubling with jitter (`FMEA_LLM_BACKOFF_S`); revisit with real timings from the B-059 proof run.
 
 ---
 

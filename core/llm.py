@@ -88,7 +88,7 @@ class LLMCallFailed(RuntimeError):
 
 
 def request_timeout() -> float:
-    return float(os.environ.get("FMEA_LLM_TIMEOUT_S", "600"))      # seconds per request; long replies from reasoning models are slow
+    return float(os.environ.get("FMEA_LLM_TIMEOUT_S", "300"))      # seconds per request; long replies from reasoning models are slow
 
 
 def _transient(exc: Exception) -> bool:
