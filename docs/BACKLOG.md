@@ -638,17 +638,19 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [ ] A secret pasted into business context is redacted before any prompt (test)
 - [ ] Threat model G-2, G-5 and G-6 closed; report in `docs/harness/B-093/`
 
-### B-094 · Show Partial (Budget-Stopped) Scans in the UI `[ ]` APPROVED 2026-12-05 — P1 (lane R, right after B-060)
+### B-094 · Show Partial (Budget-Stopped) Scans in the UI `[x]` APPROVED 2026-12-05 — P1 (lane R, right after B-060) — built 2026-12-05
 
 **Why:** B-063 stops a scan at the spend ceiling and stores a partial result with `budget_reached` and `stages_not_run`, but the UI does not show this, so a stopped scan looks complete.
 
 **Scope:** the scan view and scan list show that a scan stopped at the spend ceiling and which stages did not run; no API change beyond what B-060 exposes.
 
 **Acceptance criteria:**
-- [ ] A scan result with `budget_reached` shows a visible "stopped at spend ceiling" notice in the scan view (test)
-- [ ] The notice lists the stages that did not run (test)
-- [ ] The scan list marks partial scans differently from complete ones (test)
-- [ ] A complete scan shows no notice (test)
+- [x] A scan result with `budget_reached` shows a visible "stopped at spend ceiling" notice in the scan view (test) — `frontend/src/__tests__/PartialScan.test.jsx` — 'shows a visible "stopped at spend ceiling" notice in the scan view'
+- [x] The notice lists the stages that did not run (test) — `frontend/src/__tests__/PartialScan.test.jsx` — 'lists the stages that did not run'
+- [x] The scan list marks partial scans differently from complete ones (test) — `frontend/src/__tests__/PartialScan.test.jsx` — 'marks partial scans differently from complete ones in the scan list and the last-scan card'
+- [x] A complete scan shows no notice (test) — `frontend/src/__tests__/PartialScan.test.jsx` — 'shows no notice for a complete scan'
+
+**Built (2026-12-05):** `frontend/src/components/PartialNotice.jsx` (notice + stage labels), used by `ScanComplete` and `LastScanCard` in `ScanPage.jsx`; `ScanBadge` (project list) shows a partial marker (B-094). No API change. Unverified: not viewed in a browser against a real budget-stopped scan; the 'scan list' is the per-project badge and last-scan card (there is no job list yet).
 
 ### B-062 · Versioned Migrations, Backup, Restore and Upgrade Runbook `[ ]` APPROVED 2026-11-23 — P1
 

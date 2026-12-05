@@ -108,6 +108,10 @@ export function NewPortfolioForm({ onSave, onCancel }) {
 
 export function ScanBadge({ history }) {
   if (!history) return <span className="text-gray-300 text-xs">○</span>;
+  if (history.result?.budget_reached) {          // B-094: a partial scan is not a complete one
+    return <span title={`Partial scan: stopped at spend ceiling · ${history.risk_count} risks found`} aria-label="Partial scan"
+                 className="text-xs font-bold px-1 rounded text-amber-600">⏹</span>;
+  }
   const hasCritical = history.result?.risks?.some(r => r.priority === 'Critical');
   const hasHigh     = history.result?.risks?.some(r => r.priority === 'High');
   return (

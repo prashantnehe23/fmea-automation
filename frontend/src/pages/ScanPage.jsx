@@ -17,6 +17,7 @@
 
 import { useState, useRef } from 'react';
 import ScopeHeader from '../components/ScopeHeader';
+import PartialNotice, { isPartial } from '../components/PartialNotice';
 import KeyStatus from '../components/KeyStatus';
 import FindingChanges from '../components/FindingChanges';
 import KpiRow from '../components/KpiRow';
@@ -233,7 +234,7 @@ function ScopeNote({ scope }) {
 
 // ── Scan complete banner ──────────────────────────────────────────────────────
 
-function ScanComplete({ result, repo }) {
+export function ScanComplete({ result, repo }) {
   const risks        = result?.risks ?? [];
   const critical     = risks.filter(r => r.priority === 'Critical').length;
   const high         = risks.filter(r => r.priority === 'High').length;
@@ -246,6 +247,7 @@ function ScanComplete({ result, repo }) {
 
   return (
     <div className="mt-5 p-5 rounded-2xl border border-green-200 bg-green-50 space-y-3">
+      <PartialNotice result={result} />
       {/* Source + registry badges */}
       <div className="flex flex-wrap items-center gap-2">
         {result?.model && <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white border border-green-200 text-green-700" title="The model that produced this result">{result.model}</span>}
@@ -275,7 +277,8 @@ function ScanComplete({ result, repo }) {
       </div>
 
       <p className="font-bold text-green-800">
-        ✅ {risks.length} failure scenario{risks.length !== 1 ? 's' : ''} identified
+        {isPartial(result) ? '⚠' : '✅'} {risks.length} failure scenario{risks.length !== 1 ? 's' : ''} identified
+        {isPartial(result) && ' before the scan stopped'}
       </p>
 
       {repo && (
@@ -329,7 +332,7 @@ function RepoUrlForm({ initial = '', onSave, label = 'Link Repository' }) {
 
 // ── Last scan summary card ────────────────────────────────────────────────────
 
-function LastScanCard({ history }) {
+export function LastScanCard({ history }) {
   const risks    = history.result?.risks ?? [];
   const critical = risks.filter(r => r.priority === 'Critical').length;
   const high     = risks.filter(r => r.priority === 'High').length;
@@ -343,6 +346,11 @@ function LastScanCard({ history }) {
       <div className="flex items-center justify-between mb-3">
         <h3 className="font-bold text-gray-800 text-sm">Last Scan Results</h3>
         <div className="flex items-center gap-2">
+          {isPartial(history.result) && (
+            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-800">
+              ⏹ Partial: stopped at spend ceiling
+            </span>
+          )}
           {history.registry_locked && (
             <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-100 border border-gray-200 text-gray-600">
               🔒 {history.locked_count ?? history.risk_count} locked
