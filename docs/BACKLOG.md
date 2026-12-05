@@ -107,13 +107,17 @@ B-068's triage-acceptance metric (P1 for pilots) goes in after R5 once a pilot d
 |---|---|---|---|---|---|
 | N1 | B-080 phase 1 | Deterministic crypto inventory: code-index rules, manifest inventory, ontology instances, drift, standards table, CBOM per scan, PR-check gate | ADR-038 Accepted | B-087 | M |
 | N2 | B-065 | System threat model and customer data-flow statement | no | none | S-M |
+| N2a | B-065 follow-up | Landing page: remove the two claims the code does not back (B-065 criterion 3) | no | B-065 | S |
+| N2b | B-090 — *added 2026-12-05, engineer-approved P1* | Refuse plain-text key storage without `FMEA_SECRET_KEY` (threat model G-3) | no | none | S |
+| N2c | B-092 — *added 2026-12-05, engineer-approved P1* | Learning-memory default and a record-mode guard (G-4, G-7) | no | none | S |
+| N2d | B-091 — *added 2026-12-05, engineer-approved P1* | Scanned code in prompts inside an untrusted-data block (G-1); before the first real B-073 recording and the B-059 proof run | no | none | M |
 | N3 | B-080 phase 2 | Model context pass, OSV/GHSA enrichers, quantum-exposure factor, agility policy, test stubs, CBOM per release | ADR-038 Accepted | B-063, B-073 | M |
 | N4 | B-046 | Public benchmark on real code (needed by B-079) | no | B-063 | M |
 | N5 | B-088, then B-079 | Identity layer, then exploit-chain composition | ADR-040 Accepted; ADR-037 Draft | B-087; B-046 | L |
 
-**Engineer gates (not thread work):** B-059 pre-pilot proof run (P0, needs keys and a budget). It runs after R2 and R3 so live runs are bounded in time and cost, and it is the go/no-go for a pilot.
+**Engineer gates (not thread work):** B-059 pre-pilot proof run (P0, needs keys and a budget). It runs after R2, R3 and B-091 (B-091 changes prompts, and replay recordings key on prompts) so live runs are bounded in time and cost, and it is the go/no-go for a pilot.
 
-**After both lanes:** B-081..B-086 (live tier, still proposed), B-067, B-066, B-069, B-072, B-076, B-077, B-078.
+**After both lanes:** B-093 (P2, threat-model hardening), B-081..B-086 (live tier, still proposed), B-067, B-066, B-069, B-072, B-076, B-077, B-078.
 
 ### Proposed 2026-12-05 — *B-087, B-080, B-088 and B-079 are now ordered in the two-lane table above; B-081..B-086 still pending engineer review*
 
@@ -575,6 +579,55 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Done 2026-12-05 (report in `docs/harness/B-089/`):** the pipeline gives each finding its registry row's id (and canonical name) before scoring; `score_all_failures` takes `locked_rpn` keyed by finding id; the pipeline's locked, claimed and new checks and `core/pr_check.py` (baseline states, risks, new and regressed findings) use ids. Tests: `tests/test_b089_id_keying.py`; the two test fakes and two actuary tests that keyed locked scores by name now key by id. **Not done:** `_known_elsewhere` in the PR check still compares names by word overlap, as a rename heuristic, not as pairing; the saboteur prompt and the chat model still see names.
 
 ---
+
+
+### B-090 · Refuse Plain-Text Key Storage Without `FMEA_SECRET_KEY` `[ ]` APPROVED 2026-12-05 — P1 — *from the B-065 threat model, gap G-3*
+
+**Why:** without `FMEA_SECRET_KEY`, provider keys and repository tokens are written to disk in plain text. `/api/health` reports the mode but nothing refuses it, so a default install on a shared server leaks credentials to anyone who can read the data directory.
+
+**Scope:** no key or token is stored in plain text. Without a secret key, either refuse to store one with a plain message, or generate a key into the data directory with owner-only permissions (decide in design and report the choice). Existing plain-text keys are encrypted on first start with a key, or reported by health. Update `docs/CUSTOMER-DATA-FLOW.md` and `docs/THREAT-MODEL.md`.
+
+**Acceptance criteria:**
+- [ ] With no `FMEA_SECRET_KEY`, saving a provider key or repository token never writes it to disk in plain text (test)
+- [ ] An install with existing plain-text keys either migrates them encrypted or reports them in `/api/health`, and the user is told what to do (test)
+- [ ] The customer statement's "no key written in plain text" claim holds without conditions; its test is updated (test)
+- [ ] Report in `docs/harness/B-090/`
+
+### B-091 · Scanned Code in Prompts Inside an Untrusted-Data Block `[ ]` APPROVED 2026-12-05 — P1 — *from the B-065 threat model, gap G-1*
+
+**Why:** scanned code is the strongest hostile input, and it is interpolated into the surveyor, saboteur and controls prompts with no data delimiter. Model-derived text is already framed (B-065); the code itself is not.
+
+**Scope:** every agent prompt that carries scanned code wraps it in an untrusted-data block with a per-scan random delimiter that the code cannot close. Re-measure on the adversarial benchmark cases. This must land before the first real B-073 recording and before the B-059 proof run, because recordings key on the prompt text.
+
+**Acceptance criteria:**
+- [ ] Every prompt route that carries scanned code puts it only inside the delimited block; a planted closing delimiter in code cannot end the block (tests)
+- [ ] Adversarial benchmark cases (prompt injection in code) score no worse than before, with the numbers in the report (fake-model or replay run; live confirmation in B-059)
+- [ ] `docs/THREAT-MODEL.md` G-1 closed with its control and tests; the landing page wording is updated if it can now claim more
+- [ ] Report in `docs/harness/B-091/`
+
+### B-092 · Learning-Memory Default and a Record-Mode Guard `[ ]` APPROVED 2026-12-05 — P1 — *from the B-065 threat model, gaps G-4 and G-7*
+
+**Why:** learning memory is on by default for each project, although the code comment says opt-in, and it stores finding names and attack chains (G-4). `FMEA_LLM_MODE=record` has no guard, and a recorded reply can quote customer code (G-7).
+
+**Scope:** the learning-memory default is decided by the engineer and shown in the project settings. Record mode is refused unless an explicit development flag is set, and the docs say recordings are made from public repositories only. Update the customer statement.
+
+**Acceptance criteria:**
+- [ ] Learning memory follows the engineer-decided default for a new project, and the setting is visible and changeable per project (test)
+- [ ] `record` mode without the development flag refuses to start with a plain message (test)
+- [ ] The customer statement and threat model match (G-4 and G-7 closed)
+- [ ] Report in `docs/harness/B-092/`
+
+### B-093 · Threat-Model Hardening: PR Verdict Floor, Chat Framing, Business-Context Redaction `[ ]` APPROVED 2026-12-05 — P2 — *from the B-065 threat model, gaps G-2, G-5, G-6*
+
+**Why:** the PR-check verdict depends on a model-assigned severity that diff text can influence (G-2). Chat decision titles are not framed as data (G-5). Typed business context is sanitised but not redacted for secrets (G-6).
+
+**Scope:** more deterministic PR gates or a minimum-severity floor for classes of weakness (G-2, building on ADR-020 floors and the B-080 gate pattern); frame chat decision titles as data (G-5); run the secret redactor on typed business context (G-6).
+
+**Acceptance criteria:**
+- [ ] A diff whose text asks the model to lower a finding's severity cannot pass the PR check for a weakness class with a floor (test)
+- [ ] Chat decision titles reach prompts only inside an untrusted-data block (test)
+- [ ] A secret pasted into business context is redacted before any prompt (test)
+- [ ] Threat model G-2, G-5 and G-6 closed; report in `docs/harness/B-093/`
 
 ### B-062 · Versioned Migrations, Backup, Restore and Upgrade Runbook `[ ]` APPROVED 2026-11-23 — P1
 
