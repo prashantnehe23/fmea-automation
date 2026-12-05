@@ -20,7 +20,7 @@ const decided = { decision: 'accepted', diff: '--- a/public.py\n+++ b/public.py\
 
 function open(extra = {}) {
   const onClose = vi.fn();
-  render(<FixPanel workspaceId={3} scanId={5} failureMode="SQL Injection" action={action} onClose={onClose} {...extra} />);
+  render(<FixPanel workspaceId={3} scanId={5} findingId="f_00000000000000a1" failureMode="SQL Injection" action={action} onClose={onClose} {...extra} />);
   return onClose;
 }
 
@@ -40,7 +40,7 @@ describe('Remediate button and fix review panel (B-053, B-056)', () => {
 
   it('asks for the fix by project and saved scan, and shows the reason, one section per file and the diff', async () => {
     open();
-    expect(api.proposeFix).toHaveBeenCalledWith(3, 5, 'SQL Injection', 'c1');
+    expect(api.proposeFix).toHaveBeenCalledWith(3, 5, 'f_00000000000000a1', 'c1');
     expect(await screen.findByText(/limits where the preview may fetch/)).toBeInTheDocument();
     expect(screen.getByLabelText('Replacement for public.py lines 9-9')).toHaveValue('    r = safe_get(url)');
     expect(screen.getByLabelText('Replacement for internal_admin.py lines 7-8')).toHaveValue(proposal.edits[1].replacement);
@@ -51,7 +51,7 @@ describe('Remediate button and fix review panel (B-053, B-056)', () => {
     open();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Accept' }));
-    await waitFor(() => expect(api.recordFixDecision).toHaveBeenCalledWith(3, 5, 'SQL Injection', 'c1', 'accepted',
+    await waitFor(() => expect(api.recordFixDecision).toHaveBeenCalledWith(3, 5, 'f_00000000000000a1', 'c1', 'accepted',
       proposal.edits.map(({ file, start_line, end_line, replacement }) => ({ file, start_line, end_line, replacement }))));
     expect(await screen.findByText(/\+final2/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy diff' })).toBeInTheDocument();
@@ -76,7 +76,7 @@ describe('Remediate button and fix review panel (B-053, B-056)', () => {
     const onClose = open();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Reject' }));
-    await waitFor(() => expect(api.recordFixDecision).toHaveBeenCalledWith(3, 5, 'SQL Injection', 'c1', 'rejected', []));
+    await waitFor(() => expect(api.recordFixDecision).toHaveBeenCalledWith(3, 5, 'f_00000000000000a1', 'c1', 'rejected', []));
     expect(onClose).toHaveBeenCalled();
   });
 

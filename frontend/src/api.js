@@ -249,10 +249,11 @@ async function _fixCall(path, body) {
   return res.json();
 }
 // B-056: the project and the saved scan (db_scan_id in every scan result), so a fix can be written after a server restart
-export const proposeFix = (workspaceId, scanId, failureMode, actionId) =>
-  _fixCall('/api/remediate/finding', { workspace_id: workspaceId, scan_id: scanId, failure_mode: failureMode, action_id: actionId });
-export const recordFixDecision = (workspaceId, scanId, failureMode, actionId, decision, edits = []) =>
-  _fixCall('/api/remediate/decision', { workspace_id: workspaceId, scan_id: scanId, failure_mode: failureMode, action_id: actionId, decision, edits });
+// B-061: a finding is addressed by its id; its name is display text
+export const proposeFix = (workspaceId, scanId, findingId, actionId) =>
+  _fixCall('/api/remediate/finding', { workspace_id: workspaceId, scan_id: scanId, finding_id: findingId, action_id: actionId });
+export const recordFixDecision = (workspaceId, scanId, findingId, actionId, decision, edits = []) =>
+  _fixCall('/api/remediate/decision', { workspace_id: workspaceId, scan_id: scanId, finding_id: findingId, action_id: actionId, decision, edits });
 
 /**
  * GET /api/remediate/{remediationId} — retrieve completed remediation results.
@@ -280,13 +281,13 @@ export async function getEvalHistory(workspaceId, n = 20) {
  * POST /api/scoring/adjustment — persist a security-engineer score adjustment.
  * @returns {object} { id, workspace_id, failure_mode, new_s, new_o, new_d, new_rpn, justification, created_at }
  */
-export async function postScoringAdjustment(workspaceId, failureMode, newS, newO, newD, justification) {
+export async function postScoringAdjustment(workspaceId, findingId, newS, newO, newD, justification) {
   const res = await apiFetch(`${BASE}/api/scoring/adjustment`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       workspace_id:  workspaceId,
-      failure_mode:  failureMode,
+      finding_id:    findingId,
       new_s:         newS,
       new_o:         newO,
       new_d:         newD,
@@ -630,25 +631,29 @@ export function normalizeScanResult(apiResult, sel) {
   if (!apiResult?.risks?.length) return [];
 
   const newScenarioSet = new Set(apiResult.new_scenarios ?? []);
-  const failureMap     = Object.fromEntries((apiResult.failures     ?? []).map(f => [f.failure_mode, f]));
-  const controlMap     = Object.fromEntries((apiResult.controls     ?? []).map(c => [c.failure_mode, c]));
-  const rootCauseMap = Object.fromEntries((apiResult.root_causes ?? []).map(r => [r.failure_mode, r]));
-  const remediationMap = Object.fromEntries((apiResult.remediations ?? []).map(r => [r.failure_mode, r]));
-  const validationMap  = Object.fromEntries((apiResult.validations  ?? []).map(v => [v.failure_mode, v]));
+  // B-061: per-finding records pair by finding id; a result without ids (an old one) pairs by name
+  const key            = x => x.finding_id || x.failure_mode;
+  const failureMap     = Object.fromEntries((apiResult.failures     ?? []).map(f => [key(f), f]));
+  const controlMap     = Object.fromEntries((apiResult.controls     ?? []).map(c => [key(c), c]));
+  const rootCauseMap = Object.fromEntries((apiResult.root_causes ?? []).map(r => [key(r), r]));
+  const remediationMap = Object.fromEntries((apiResult.remediations ?? []).map(r => [key(r), r]));
+  const validationMap  = Object.fromEntries((apiResult.validations  ?? []).map(v => [key(v), v]));
   const linkageMap     = Object.fromEntries(
-    (apiResult.scenario_linkage?.explanations ?? []).map(e => [e.failure_mode, e])
+    (apiResult.scenario_linkage?.explanations ?? []).map(e => [key(e), e])
   );
 
   return apiResult.risks.map((risk, i) => {
-    const f  = failureMap[risk.failure_mode]     ?? {};
-    const c  = controlMap[risk.failure_mode]     ?? {};
-    const rm = remediationMap[risk.failure_mode] ?? {};
-    const v  = validationMap[risk.failure_mode]  ?? {};
-    const lk = linkageMap[risk.failure_mode]     ?? {};
+    const k  = key(risk);
+    const f  = failureMap[k]     ?? {};
+    const c  = controlMap[k]     ?? {};
+    const rm = remediationMap[k] ?? {};
+    const v  = validationMap[k]  ?? {};
+    const lk = linkageMap[k]     ?? {};
 
     return {
       // ── Identity ──────────────────────────────────────────────────────────
       id:        i + 1,
+      finding_id: risk.finding_id ?? '',
       name:      risk.failure_mode,
       // ── Scores ───────────────────────────────────────────────────────────
       s:         risk.severity,
@@ -671,9 +676,9 @@ export function normalizeScanResult(apiResult, sel) {
       trigger:             f.trigger         ?? '',
       evidence:            f.evidence        ?? '',   // code snippet
       // ── Root cause (B-029); scans stored before it have none ─────────────
-      root_cause:          rootCauseMap[risk.failure_mode]?.primary ?? 'unclassified',
-      root_cause_also:     rootCauseMap[risk.failure_mode]?.contributing ?? [],
-      root_cause_chain:    rootCauseMap[risk.failure_mode] ?? null,
+      root_cause:          rootCauseMap[k]?.primary ?? 'unclassified',
+      root_cause_also:     rootCauseMap[k]?.contributing ?? [],
+      root_cause_chain:    rootCauseMap[k] ?? null,
       // ── Source and CWE (B-045) ───────────────────────────────────────────
       cwe:                 f.cwe ?? 'unmapped',
       source:              f.source ?? 'fmea',
@@ -811,12 +816,12 @@ export async function deleteRepoCredential(owner) {
 
 // ── Finding lifecycle (B-031) ────────────────────────────────────────────────
 
-/** GET /api/workspace/{id}/findings — {findings: [{failure_mode, state, ...}], events: [...]}. */
+/** GET /api/workspace/{id}/findings — {findings: [{finding_id, failure_mode, state, ...}], events: [...]}. */
 export async function getFindings(workspaceId) {
   return _json(await apiFetch(`${BASE}/api/workspace/${workspaceId}/findings`), 'Could not load findings.');
 }
 /** POST /api/workspace/{id}/findings/state — a person confirms a fix, accepts a risk or reopens a finding. */
-export async function setFindingState(workspaceId, failureMode, state) {
-  return _json(await _post(`/api/workspace/${workspaceId}/findings/state`, { failure_mode: failureMode, state }),
+export async function setFindingState(workspaceId, findingId, state) {
+  return _json(await _post(`/api/workspace/${workspaceId}/findings/state`, { finding_id: findingId, state }),
                'Could not change the finding.');
 }

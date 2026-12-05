@@ -140,12 +140,13 @@ NO_TOOLS_NOTE = (
 def _latest_adjustments(workspace_id: int) -> dict[str, dict]:
     latest: dict[str, dict] = {}
     for adj in db.get_adjustments(workspace_id):  # newest first
-        latest.setdefault(adj["failure_mode"], adj)
+        latest.setdefault(adj.get("finding_id") or adj["failure_mode"], adj)
     return latest
 
 
 def _by_failure_mode(items: list[dict] | None) -> dict[str, dict]:
-    return {i.get("failure_mode", ""): i for i in (items or [])}
+    """Per-finding records by finding id (B-061); a record without one (a scan not yet given ids) by name."""
+    return {i.get("finding_id") or i.get("failure_mode", ""): i for i in (items or [])}
 
 
 def plan_detail(plan: dict) -> dict:
@@ -171,17 +172,18 @@ def _scenario_views(findings: dict, adjustments: dict[str, dict]) -> list[dict]:
     views = []
     for f in findings.get("failures") or []:
         name = f.get("failure_mode", "")
-        risk = dict(risks.get(name) or {})
-        adj = adjustments.get(name)
+        key = f.get("finding_id") or name
+        risk = dict(risks.get(key) or {})
+        adj = adjustments.get(key)
         original = None
         if adj:
             original = {k: risk.get(k) for k in ("severity", "occurrence", "detection", "rpn")}
             risk.update(severity=adj["new_s"], occurrence=adj["new_o"],
                         detection=adj["new_d"], rpn=adj["new_rpn"])
         views.append({
-            "name": name, "failure": f, "risk": risk, "adjustment": adj, "original": original,
-            "control": controls.get(name) or {}, "validation": validations.get(name) or {},
-            "plan": plans.get(name) or {}, "root_cause": root_causes.get(name) or {}, "linkage": linkage.get(name) or {},
+            "name": name, "finding_id": f.get("finding_id", ""), "failure": f, "risk": risk, "adjustment": adj, "original": original,
+            "control": controls.get(key) or {}, "validation": validations.get(key) or {},
+            "plan": plans.get(key) or {}, "root_cause": root_causes.get(key) or {}, "linkage": linkage.get(key) or {},
         })
     views.sort(key=lambda v: (-(v["risk"].get("rpn") or 0), v["name"]))
     return views
@@ -323,13 +325,15 @@ TOOLS = [
         "name": "get_scenario_detail",
         "description": "Full detail of one scenario: attack chain, scores and rationales, controls, validator view and the complete remediation plan.",
         "parameters": {"type": "object", "properties": {
-            "failure_mode": {"type": "string", "description": "Scenario name as listed in the findings"}},
+            "failure_mode": {"type": "string", "description": "Scenario name as listed in the findings"},
+            "finding_id": {"type": "string", "description": "Only when several scenarios share the name: the id the error message lists"}},
             "required": ["failure_mode"]}}},
     {"type": "function", "function": {
         "name": "propose_score_adjustment",
         "description": "PROPOSE new Severity / Occurrence / Detection scores (1-10) for a scenario. This only creates a suggestion the user must Apply; nothing changes until they do.",
         "parameters": {"type": "object", "properties": {
             "failure_mode": {"type": "string", "description": "Scenario name as listed in the findings"},
+            "finding_id": {"type": "string", "description": "Only when several scenarios share the name: the id the error message lists"},
             "severity": {"type": "integer", "minimum": 1, "maximum": 10},
             "occurrence": {"type": "integer", "minimum": 1, "maximum": 10},
             "detection": {"type": "integer", "minimum": 1, "maximum": 10},
@@ -340,6 +344,7 @@ TOOLS = [
         "description": "PROPOSE unlocking a locked scenario so the next scan re-scores it from scratch. Only a suggestion; the user must Apply it.",
         "parameters": {"type": "object", "properties": {
             "failure_mode": {"type": "string", "description": "Scenario name as listed in the findings"},
+            "finding_id": {"type": "string", "description": "Only when several scenarios share the name: the id the error message lists"},
             "reason": {"type": "string", "description": "Why the locked scores should be re-derived"}},
             "required": ["failure_mode", "reason"]}}},
 ]
@@ -389,12 +394,20 @@ def _tool_search_code(args: dict, files: dict[str, str], _views: list[dict], _en
     return "\n".join(hits) if hits else "No matches."
 
 
-def _resolve_scenario(views: list[dict], name) -> dict:
-    """Find a scenario by exact (case-insensitive) or unique partial name."""
+def _resolve_scenario(views: list[dict], name, finding_id=None) -> dict:
+    """Find a scenario by its finding id, else by exact (case-insensitive) or unique partial name. The model sees names;
+    when several findings share one, it must say which by id (B-061)."""
+    if finding_id:
+        by_id = [v for v in views if v.get("finding_id") == finding_id]
+        if by_id:
+            return by_id[0]
     wanted = (name or "").strip().casefold()
     exact = [v for v in views if v["name"].casefold() == wanted]
     partial = [v for v in views if wanted and wanted in v["name"].casefold()]
     match = exact or (partial if len(partial) == 1 else [])
+    if len(match) > 1:
+        raise ValueError(f"Several findings are called {name!r}; pass finding_id, one of: "
+                         + ", ".join(v["finding_id"] or "?" for v in match))
     if not match:
         names = "; ".join(v["name"] for v in views)
         raise ValueError(f"Unknown scenario {name!r}. Scenarios: {names}")
@@ -402,7 +415,7 @@ def _resolve_scenario(views: list[dict], name) -> dict:
 
 
 def _tool_get_scenario_detail(args: dict, _files: dict[str, str], views: list[dict], _env=None) -> str:
-    v = _resolve_scenario(views, args.get("failure_mode"))
+    v = _resolve_scenario(views, args.get("failure_mode"), args.get("finding_id"))
     detail = {"failure": v["failure"], "risk": v["risk"], "expert_adjustment": v["adjustment"],
               "controls": v["control"], "validator": v["validation"],
               "remediation_plan": plan_detail(v["plan"]), "root_cause": v["root_cause"], "linkage": v["linkage"]}
@@ -443,7 +456,7 @@ def _reason(args: dict, key: str) -> str:
 def _tool_propose_score_adjustment(args: dict, _files: dict[str, str], views: list[dict], env=None) -> str:
     if env is None or env.propose is None:
         raise ValueError("Proposals are not available in this session.")
-    v = _resolve_scenario(views, args.get("failure_mode"))
+    v = _resolve_scenario(views, args.get("failure_mode"), args.get("finding_id"))
     s, o, d = _score(args, "severity"), _score(args, "occurrence"), _score(args, "detection")
     reason = _reason(args, "justification")
     cur = v["risk"]
@@ -452,7 +465,7 @@ def _tool_propose_score_adjustment(args: dict, _files: dict[str, str], views: li
     payload = {"severity": s, "occurrence": o, "detection": d, "rpn": s * o * d,
                "before": {"severity": cur.get("severity"), "occurrence": cur.get("occurrence"),
                           "detection": cur.get("detection"), "rpn": cur.get("rpn")}}
-    pid = env.propose("score_adjustment", v["name"], payload, reason)
+    pid = env.propose("score_adjustment", v["name"], payload, reason, v["finding_id"])
     return (f"Proposal #{pid} recorded for {v['name']!r}: S{s} O{o} D{d} (RPN {s * o * d}, was "
             f"{cur.get('rpn')}). NOT applied: the user sees an Apply / Dismiss card. Tell them what you "
             "proposed and why; do not say it has been changed.")
@@ -461,12 +474,12 @@ def _tool_propose_score_adjustment(args: dict, _files: dict[str, str], views: li
 def _tool_propose_unlock_scenario(args: dict, _files: dict[str, str], views: list[dict], env=None) -> str:
     if env is None or env.propose is None:
         raise ValueError("Proposals are not available in this session.")
-    v = _resolve_scenario(views, args.get("failure_mode"))
+    v = _resolve_scenario(views, args.get("failure_mode"), args.get("finding_id"))
     reason = _reason(args, "reason")
-    locked = {row["failure_mode"] for row in db.get_locked_scenarios(env.workspace_id)}
-    if v["name"] not in locked:
+    locked = {row["finding_id"] for row in db.get_locked_scenarios(env.workspace_id)}
+    if v["finding_id"] not in locked:
         raise ValueError(f"{v['name']!r} is not locked, so there is nothing to unlock.")
-    pid = env.propose("unlock_scenario", v["name"], {}, reason)
+    pid = env.propose("unlock_scenario", v["name"], {}, reason, v["finding_id"])
     return (f"Proposal #{pid} recorded: unlock {v['name']!r}. NOT applied: the user sees an Apply / "
             "Dismiss card. Tell them what you proposed and why; do not say it has been unlocked.")
 
@@ -727,8 +740,8 @@ def run_turn(ctx: TurnContext, streaming: bool):
     finished = False      # set once the turn is saved, so a later close() saves nothing more
     proposal_ids: list[int] = []
     announced = 0
-    env = ToolEnv(ctx.workspace_id, lambda kind, name, payload, reason: _record_proposal(
-        ctx, proposal_ids, kind, name, payload, reason))
+    env = ToolEnv(ctx.workspace_id, lambda kind, name, payload, reason, finding_id=None: _record_proposal(
+        ctx, proposal_ids, kind, name, payload, reason, finding_id))
     try:
         for round_no in range(MAX_TOOL_ROUNDS + 1):
             offer_tools = ctx.tools_enabled and round_no < MAX_TOOL_ROUNDS   # last round must answer
@@ -821,8 +834,8 @@ def chat_turn(workspace_id: int, user_text: str) -> dict:
 # ── Proposals: the model suggests, the user decides ───────────────────────────
 
 def _record_proposal(ctx: TurnContext, ids: list[int], kind: str, failure_mode: str,
-                     payload: dict, reason: str) -> int:
-    pid = db.create_proposal(ctx.thread["id"], ctx.snapshot_id, kind, failure_mode, payload, reason)
+                     payload: dict, reason: str, finding_id: str | None = None) -> int:
+    pid = db.create_proposal(ctx.thread["id"], ctx.snapshot_id, kind, failure_mode, payload, reason, finding_id)
     ids.append(pid)
     return pid
 
@@ -830,7 +843,7 @@ def _record_proposal(ctx: TurnContext, ids: list[int], kind: str, failure_mode: 
 def proposal_view(p: dict | None) -> dict | None:
     if p is None:
         return None
-    return {k: p.get(k) for k in ("id", "kind", "failure_mode", "reason", "status", "payload",
+    return {k: p.get(k) for k in ("id", "kind", "failure_mode", "finding_id", "reason", "status", "payload",
                                   "result", "message_id", "created_at", "decided_at", "decided_by")}
 
 
@@ -849,8 +862,9 @@ def apply_proposal(proposal_id: int, user: str | None = None) -> dict:
     proposal atomically (so a double click or two tabs apply it once), then performs the change."""
     p, workspace_id = _load_open_proposal(proposal_id)
     snapshot = db.get_latest_snapshot(workspace_id)
-    names = {f.get("failure_mode") for f in (snapshot["findings"].get("failures") or [])} if snapshot else set()
-    if p["failure_mode"] not in names:
+    in_scan = {f.get("finding_id") for f in (snapshot["findings"].get("failures") or [])} if snapshot else set()
+    fid = p.get("finding_id")
+    if fid not in in_scan:
         db.decide_proposal(proposal_id, "invalid", {"reason": "scenario no longer in the latest scan"})
         raise ChatError("stale", f"{p['failure_mode']!r} is no longer in the latest scan, so this "
                                  "proposal cannot be applied.")
@@ -861,8 +875,8 @@ def apply_proposal(proposal_id: int, user: str | None = None) -> dict:
         except ValueError as exc:
             raise ChatError("invalid_proposal", f"The proposed scores are not valid: {exc}")
     elif p["kind"] == "unlock_scenario":
-        locked = {row["failure_mode"] for row in db.get_locked_scenarios(workspace_id)}
-        if p["failure_mode"] not in locked:
+        locked = {row["finding_id"] for row in db.get_locked_scenarios(workspace_id)}
+        if fid not in locked:
             db.decide_proposal(proposal_id, "invalid", {"reason": "scenario is not locked"})
             raise ChatError("stale", f"{p['failure_mode']!r} is not locked any more.")
     else:
@@ -873,12 +887,12 @@ def apply_proposal(proposal_id: int, user: str | None = None) -> dict:
     try:
         if p["kind"] == "score_adjustment":
             adjustment_id = db.save_adjustment(workspace_id, p["failure_mode"], s, o, d,
-                                               p["reason"], source="chat", adjusted_by=user)
+                                               p["reason"], source="chat", adjusted_by=user, finding_id=fid)
             rpn = s * o * d
             result = {"adjustment_id": adjustment_id, "workspace_id": workspace_id, "new_rpn": rpn,
                       "priority": priority_for(s, o, d).band}
         else:
-            db.delete_scenario(workspace_id, p["failure_mode"])
+            db.delete_scenario(workspace_id, fid)
             result = {"workspace_id": workspace_id, "unlocked": p["failure_mode"]}
         db.set_proposal_result(proposal_id, result)
     except Exception as exc:

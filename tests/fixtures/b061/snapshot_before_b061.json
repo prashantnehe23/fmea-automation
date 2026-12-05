@@ -1,0 +1,128 @@
+{
+ "failures": [
+  {
+   "failure_mode": "SQL injection in login",
+   "attack_chain": [
+    "a"
+   ],
+   "business_impact": "b",
+   "blast_radius": "c",
+   "trigger": "t",
+   "evidence": "src/auth.py:12 `q = 'SELECT * FROM users WHERE n=' + user`",
+   "source": "fmea",
+   "cwe": "CWE-89",
+   "also_reported_by": [],
+   "exploit_path": [],
+   "path_status": ""
+  },
+  {
+   "failure_mode": "Card token leak",
+   "attack_chain": [
+    "a"
+   ],
+   "business_impact": "b",
+   "blast_radius": "c",
+   "trigger": "t",
+   "evidence": null,
+   "source": "fmea",
+   "cwe": "unmapped",
+   "also_reported_by": [],
+   "exploit_path": [],
+   "path_status": ""
+  }
+ ],
+ "controls": [
+  {
+   "failure_mode": "SQL injection in login",
+   "controls": {},
+   "control_maturity": "Low",
+   "gaps": []
+  },
+  {
+   "failure_mode": "Card token leak",
+   "controls": {},
+   "control_maturity": "Low",
+   "gaps": []
+  }
+ ],
+ "risks": [
+  {
+   "failure_mode": "SQL injection in login",
+   "severity": 8,
+   "occurrence": 5,
+   "detection": 5,
+   "rpn": 200,
+   "priority": "High",
+   "priority_reason": "r",
+   "justification": "j",
+   "severity_rationale": "",
+   "occurrence_rationale": "",
+   "detection_rationale": ""
+  },
+  {
+   "failure_mode": "Card token leak",
+   "severity": 8,
+   "occurrence": 5,
+   "detection": 5,
+   "rpn": 200,
+   "priority": "High",
+   "priority_reason": "r",
+   "justification": "j",
+   "severity_rationale": "",
+   "occurrence_rationale": "",
+   "detection_rationale": ""
+  }
+ ],
+ "root_causes": [
+  {
+   "failure_mode": "SQL injection in login",
+   "primary": "unclassified"
+  },
+  {
+   "failure_mode": "Card token leak",
+   "primary": "unclassified"
+  }
+ ],
+ "remediations": [
+  {
+   "failure_mode": "Renamed by an old release",
+   "fixes": [
+    "f"
+   ],
+   "monitoring": [],
+   "resilience_upgrades": []
+  },
+  {
+   "failure_mode": "Card token leak",
+   "fixes": [
+    "f"
+   ],
+   "monitoring": [],
+   "resilience_upgrades": []
+  }
+ ],
+ "validations": [
+  {
+   "failure_mode": "SQL injection in login"
+  },
+  {
+   "failure_mode": "Card token leak"
+  }
+ ],
+ "scenario_linkage": {
+  "explanations": [
+   {
+    "failure_mode": "SQL injection in login",
+    "scenario_summary": "s",
+    "code_connection": "c",
+    "links_to_other_scenarios": "l"
+   },
+   {
+    "failure_mode": "Card token leak",
+    "scenario_summary": "s",
+    "code_connection": "c",
+    "links_to_other_scenarios": "l"
+   }
+  ]
+ }
+}

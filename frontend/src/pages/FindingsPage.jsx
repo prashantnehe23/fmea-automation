@@ -138,7 +138,7 @@ function Detail({ r, state, events, canDecide, onDecide, error, workspaceId, sca
               <ActionList title="Corrective actions" color="text-green-600" actions={r.corrective} onRemediate={workspaceId && scanId ? setFixFor : undefined} />
               <ActionList title="Preventive actions" color="text-purple-600" actions={r.preventive} onRemediate={workspaceId && scanId ? setFixFor : undefined} />
             </>}
-        {fixFor && <FixPanel workspaceId={workspaceId} scanId={scanId} failureMode={r.name} action={fixFor} onClose={() => setFixFor(null)} />}
+        {fixFor && <FixPanel workspaceId={workspaceId} scanId={scanId} findingId={r.finding_id} failureMode={r.name} action={fixFor} onClose={() => setFixFor(null)} />}
       </Section>
 
       <Section title="History">
@@ -167,14 +167,14 @@ export default function FindingsPage({ scope, sel, liveRisks, liveDbScanId, hier
   const risks = liveRisks ?? [];
   const label = getSelectionLabel(sel, scope, hierarchy);
   const [data, setData] = useState(null);
-  const [selectedName, setSelectedName] = useState(null);
+  const [selectedKey, setSelectedKey] = useState(null);
   const [filters, setFilters] = useState({ priority: 'all', domain: 'all', source: 'all' });
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
 
   // A different project starts clean: no carried-over selection, filters, history or message
   useEffect(() => {
-    setSelectedName(null); setFilters({ priority: 'all', domain: 'all', source: 'all' }); setError(''); setData(null);
+    setSelectedKey(null); setFilters({ priority: 'all', domain: 'all', source: 'all' }); setError(''); setData(null);
   }, [workspaceId]);
   useEffect(() => {
     let live = true;                                   // a slow answer for a project we left must not overwrite this one
@@ -182,17 +182,18 @@ export default function FindingsPage({ scope, sel, liveRisks, liveDbScanId, hier
     getFindings(workspaceId).then(d => live && setData(d)).catch(() => live && setData(null));
     return () => { live = false; };
   }, [workspaceId, reload]);
-  const pick = name => { setSelectedName(name); setError(''); };
+  const idOf = r => r.finding_id || r.name;                      // B-061: two findings may share a name
+  const pick = key => { setSelectedKey(key); setError(''); };
 
-  const states = Object.fromEntries((data?.findings ?? []).map(f => [f.failure_mode, f.state]));
-  const selected = risks.find(r => r.name === selectedName) ?? null;
+  const states = Object.fromEntries((data?.findings ?? []).map(f => [f.finding_id, f.state]));
+  const selected = risks.find(r => idOf(r) === selectedKey) ?? null;
   const domains = [...new Set(risks.map(r => r.root_cause ?? 'unclassified'))];
   const shown = filterFindings(risks, filters, states).sort(byPriorityThenRpn);
   const watch = watchlist([...risks]);
 
   const decide = async state => {
     setError('');
-    try { await setFindingState(workspaceId, selected.name, state); setReload(n => n + 1); }
+    try { await setFindingState(workspaceId, selected.finding_id, state); setReload(n => n + 1); }
     catch (e) { setError(e.message); }
   };
 
@@ -217,7 +218,7 @@ export default function FindingsPage({ scope, sel, liveRisks, liveDbScanId, hier
                 <section aria-label="Watchlist: severity 9 and above" className="mb-5">
                   <h2 className="text-xs font-bold text-red-600 uppercase tracking-wide mb-1.5">Watchlist · severity 9 and above</h2>
                   <ul className="space-y-1.5">
-                    {watch.map(r => <Row key={r.id} r={r} selected={r.name === selectedName} onSelect={x => pick(x.name)} showReason />)}
+                    {watch.map(r => <Row key={r.id} r={r} selected={idOf(r) === selectedKey} onSelect={x => pick(idOf(x))} showReason />)}
                   </ul>
                 </section>
               )}
@@ -242,14 +243,14 @@ export default function FindingsPage({ scope, sel, liveRisks, liveDbScanId, hier
                   </select>
                 </div>
                 <ul className="space-y-1.5">
-                  {shown.map(r => <Row key={r.id} r={r} selected={r.name === selectedName} onSelect={x => pick(x.name)} />)}
+                  {shown.map(r => <Row key={r.id} r={r} selected={idOf(r) === selectedKey} onSelect={x => pick(idOf(x))} />)}
                 </ul>
                 {shown.length === 0 && <p className="text-sm text-gray-500 mt-2">No findings match these filters.</p>}
               </section>
             </div>
             <div className="lg:col-span-3">
               {selected
-                ? <Detail r={selected} workspaceId={workspaceId} scanId={liveDbScanId} state={states[selected.name]} events={(data?.events ?? []).filter(e => e.failure_mode === selected.name)}
+                ? <Detail r={selected} workspaceId={workspaceId} scanId={liveDbScanId} state={states[selected.finding_id]} events={(data?.events ?? []).filter(e => e.finding_id === selected.finding_id)}
                           canDecide={!!canDecideFindings && !!workspaceId} onDecide={decide} error={error} />
                 : <p className="text-sm text-gray-500">Select a finding to review its evidence, score, fix and history.</p>}
             </div>

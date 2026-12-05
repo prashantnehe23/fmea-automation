@@ -132,7 +132,7 @@ function RemediationDetail({ r, workspaceId, scanId }) {
         <p className="text-xs text-gray-400 italic mb-4">No corrective actions available for this scenario.</p>
       )}
       <ActionList title="🛡️ Preventive actions" color="text-purple-600" actions={r.preventive} onRemediate={onRemediate} />
-      {fixFor && <FixPanel workspaceId={workspaceId} scanId={scanId} failureMode={r.name} action={fixFor} onClose={() => setFixFor(null)} />}
+      {fixFor && <FixPanel workspaceId={workspaceId} scanId={scanId} findingId={r.finding_id} failureMode={r.name} action={fixFor} onClose={() => setFixFor(null)} />}
     </div>
   );
 }

@@ -17,6 +17,7 @@ from core.line_numbers import number_lines
 from core.batch_merge import merge_contexts, merge_failures, merge_linkage
 from core.llm import get_call_count, get_model_name, get_salvage_count, reset_call_count
 from core.providers import provider_for_model
+from core.findings import ensure_finding_ids
 from core.models import ControlAssessment, FailureMode, RemediationPlan
 from core.sarif import _where, merge_by_place, merge_imported
 from core.priority import exploit_confirmed_from, guarded_severity, priority_for
@@ -57,8 +58,10 @@ def _refresh_lifecycle(cached: dict, workspace) -> None:
         return
     try:
         workspace_id = _db.upsert_workspace(workspace)
+        locked = get_locked_scenarios(workspace_id)
+        ensure_finding_ids(workspace_id, cached, locked)          # B-061: a result cached before ids existed gets them
         cached["lifecycle_changes"] = record_scan_outcome(
-            workspace_id, None, list(cached.get("failures") or []), get_locked_scenarios(workspace_id), confirm_new=False)
+            workspace_id, None, list(cached.get("failures") or []), locked, confirm_new=False)
         cached["fix_candidates"] = fix_candidates(workspace_id)
     except Exception:
         logging.getLogger(__name__).warning("finding lifecycle refresh failed", exc_info=True)
@@ -344,9 +347,19 @@ def run_fmea(
     controls, remediations, validations = _named_like(controls), _named_like(remediations), _named_like(validations)
     domains = {rc.failure_mode: rc.primary for rc in root_causes if rc.primary != "unclassified"}
 
+    # ── Finding ids (B-061, ADR-041): names are final now; each finding takes its registry row's id or gets a new one ──
+    # (an id a model wrote into its answer is never trusted: ids are blanked first)
+    per_finding = {"failures": failures, "controls": controls, "risks": risks, "root_causes": root_causes,
+                   "remediations": remediations, "validations": validations, "scenario_linkage": scenario_linkage}
+    for items in [v for k, v in per_finding.items() if k != "scenario_linkage"] + [scenario_linkage.explanations]:
+        for item in items:
+            item.finding_id = ""
+    ensure_finding_ids(workspace_id or 0, per_finding, locked)
+    locked_ids = {row["finding_id"] for row in locked}
+
     # ── Track genuinely new scenarios (after dedup) ────────────────────────────
     new_scenario_names = [
-        f.failure_mode for f in failures if f.failure_mode not in locked_rpn
+        f.failure_mode for f in failures if f.finding_id not in locked_ids
     ]
 
     # ── Rule-based evaluation (zero LLM calls) ─────────────────────────────────

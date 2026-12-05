@@ -21,7 +21,7 @@ import memory.db as db
 import workflows.fmea_pipeline as pipeline
 from core import auth, budget, pr_check
 from core.scan_scope import ScopeEntry, classify_tree, plan_batches
-from test_finding_lifecycle import Harness, failure
+from test_finding_lifecycle import Harness, failure, fid
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "https://github.com/acme/shop"
@@ -124,7 +124,7 @@ def test_a_regressed_catastrophic_finding_fails(ph):
     ph.scores["Was fixed"] = (9, 6, 6)                                         # catastrophic when it was first found
     ws = ph.baseline([failure("Was fixed", EVIDENCE), failure("Other")])
     ph.scan([failure("Other")], code="code v2")
-    db.set_scenario_state(ws, "Was fixed", "fixed", actor="sam")
+    db.set_scenario_state(ws, fid(ws, "Was fixed"), "fixed", actor="sam")
     out = ph.check([failure("Was fixed", EVIDENCE), failure("Other")])
     assert [r["failure_mode"] for r in out["regressed"]] == ["Was fixed"] and out["new"] == []
     assert out["regressed"][0]["severity"] == 9 and out["verdict"] == "fail"

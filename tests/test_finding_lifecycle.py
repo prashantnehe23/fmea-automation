@@ -26,6 +26,11 @@ from core.models import ControlAssessment, FailureMode, RemediationPlan, RiskSco
 WS = SimpleNamespace(customer="Shop", project="api", function="", business_tier="Tier 1",
                      user_type="external_customers", business_context="", customer_learning=True)
 
+def fid(ws_id, name):
+    """The id of the finding with this name in a project's registry (B-061)."""
+    return next(r["finding_id"] for r in db.get_locked_scenarios(ws_id) if r["failure_mode"] == name)
+
+
 
 def failure(name, evidence="", chain=None):
     return FailureMode(failure_mode=name, attack_chain=chain or ["step one", "step two"], business_impact="impact",
@@ -171,8 +176,8 @@ def test_a_locked_finding_missing_from_a_rescan_becomes_a_fix_candidate_not_drop
 def test_the_model_is_told_that_fixed_findings_may_be_left_out_and_fix_candidates_are_not_demanded(h):
     first = h.scan([failure("Active"), failure("Fixed one"), failure("Candidate")])
     ws = first["workspace_id"]
-    db.set_scenario_state(ws, "Fixed one", "fixed", actor="sam")
-    db.set_scenario_state(ws, "Candidate", "fix_candidate")
+    db.set_scenario_state(ws, fid(ws, "Fixed one"), "fixed", actor="sam")
+    db.set_scenario_state(ws, fid(ws, "Candidate"), "fix_candidate")
     h.saboteur_calls.clear()
     h.scan([failure("Active")], code="code v2")
     assert h.saboteur_calls[0]["locked_names"] == ["Active"]
@@ -211,7 +216,7 @@ def test_a_fixed_finding_that_returns_becomes_regressed_with_the_causing_scan(h)
     first = h.scan([failure("Comes back"), failure("Stays")])
     ws = first["workspace_id"]
     h.scan([failure("Stays")], code="code v2")
-    db.set_scenario_state(ws, "Comes back", "fixed", actor="sam")
+    db.set_scenario_state(ws, fid(ws, "Comes back"), "fixed", actor="sam")
     third = h.scan([failure("Comes back"), failure("Stays")], code="code v3")
     assert h.states(ws)["Comes back"] == "regressed"
     assert third["lifecycle_changes"]["regressed"] == ["Comes back"]
@@ -271,7 +276,7 @@ def test_findings_api_lists_states_and_events_and_records_who_changed_them(h, ap
     h.scan([failure("Stays")], code="code v2")
     listed = {f["failure_mode"]: f for f in api.get(f"/api/workspace/{ws}/findings").json()["findings"]}
     assert listed["Gets fixed"]["state"] == "fix_candidate" and listed["Stays"]["state"] == "confirmed"
-    r = api.post(f"/api/workspace/{ws}/findings/state", json={"failure_mode": "Gets fixed", "state": "fixed"})
+    r = api.post(f"/api/workspace/{ws}/findings/state", json={"finding_id": fid(ws, "Gets fixed"), "state": "fixed"})
     assert r.status_code == 200 and r.json()["state"] == "fixed"
     event = [e for e in api.get(f"/api/workspace/{ws}/findings").json()["events"] if e["failure_mode"] == "Gets fixed"][-1]
     assert (event["from_state"], event["to_state"], event["actor"]) == ("fix_candidate", "fixed", "test-admin")
@@ -280,10 +285,10 @@ def test_findings_api_lists_states_and_events_and_records_who_changed_them(h, ap
 def test_invalid_state_changes_are_refused(h, api):
     ws = h.scan([failure("A")])["workspace_id"]
     h.scan([failure("A")], code="code v2")                              # seen twice: confirmed
-    assert api.post(f"/api/workspace/{ws}/findings/state", json={"failure_mode": "A", "state": "regressed"}).status_code == 422
-    assert api.post(f"/api/workspace/{ws}/findings/state", json={"failure_mode": "A", "state": "confirmed"}).status_code == 409
-    assert api.post(f"/api/workspace/{ws}/findings/state", json={"failure_mode": "Nope", "state": "fixed"}).status_code == 404
-    assert api.post("/api/workspace/9999/findings/state", json={"failure_mode": "A", "state": "fixed"}).status_code == 404
+    assert api.post(f"/api/workspace/{ws}/findings/state", json={"finding_id": fid(ws, "A"), "state": "regressed"}).status_code == 422
+    assert api.post(f"/api/workspace/{ws}/findings/state", json={"finding_id": fid(ws, "A"), "state": "confirmed"}).status_code == 409
+    assert api.post(f"/api/workspace/{ws}/findings/state", json={"finding_id": "f_" + "0" * 16, "state": "fixed"}).status_code == 404
+    assert api.post("/api/workspace/9999/findings/state", json={"finding_id": fid(ws, "A"), "state": "fixed"}).status_code == 404
 
 
 def test_only_score_roles_may_change_a_finding_state(h, real_auth, monkeypatch):
@@ -296,8 +301,8 @@ def test_only_score_roles_may_change_a_finding_state(h, real_auth, monkeypatch):
     dev = TestClient(app, headers={"X-Requested-With": "fmea"})
     dev.post("/api/auth/login", json={"username": "dana", "password": "correct-horse-battery"})
     assert dev.get(f"/api/workspace/{ws}/findings").status_code == 200
-    assert dev.post(f"/api/workspace/{ws}/findings/state", json={"failure_mode": "A", "state": "accepted"}).status_code == 403
-    assert admin.post(f"/api/workspace/{ws}/findings/state", json={"failure_mode": "A", "state": "accepted"}).status_code == 200
+    assert dev.post(f"/api/workspace/{ws}/findings/state", json={"finding_id": fid(ws, "A"), "state": "accepted"}).status_code == 403
+    assert admin.post(f"/api/workspace/{ws}/findings/state", json={"finding_id": fid(ws, "A"), "state": "accepted"}).status_code == 200
 
 
 # ── review follow-ups ─────────────────────────────────────────────────────────
@@ -312,7 +317,7 @@ def test_a_cache_hit_applies_the_lifecycle_and_never_returns_stale_candidates(h,
     cached_a = {"failures": first["failures"], "risks": first["risks"], "fingerprint": "A", "from_cache": True,
                 "fix_candidates": [{"failure_mode": "stale"}], "lifecycle_changes": {"new": ["stale"]}}
     h.scan([failure("Other")], code="code B (fix)")                      # F becomes a fix candidate
-    db.set_scenario_state(ws, "F", "fixed", actor="sam")
+    db.set_scenario_state(ws, fid(ws, "F"), "fixed", actor="sam")
     monkeypatch.setattr(ws_store, "get_cached_result", lambda *a, **k: dict(cached_a))
     reverted = pipeline.run_fmea("code A", workspace=WS)                 # reverting to code A: served from the cache
     assert h.states(ws)["F"] == "regressed"                              # the revert is a regression even without a rescan
@@ -334,7 +339,7 @@ def test_a_decision_made_while_a_scan_runs_is_not_overwritten(h):
     ws = first["workspace_id"]
     h.scan([failure("A"), failure("B")], code="v2")
     locked_before = db.get_locked_scenarios(ws)                          # the scan's snapshot: both confirmed
-    db.set_scenario_state(ws, "B", "accepted", actor="sam")             # a person accepts B while the scan runs
+    db.set_scenario_state(ws, fid(ws, "B"), "accepted", actor="sam")             # a person accepts B while the scan runs
     registry.record_scan_outcome(ws, 99, [failure("A")], locked_before)  # the scan did not see B
     assert h.states(ws)["B"] == "accepted"
     assert not [e for e in db.list_finding_events(ws) if e["scan_id"] == 99 and e["failure_mode"] == "B"]
@@ -373,5 +378,5 @@ def test_history_has_a_birth_event_and_unlocking_leaves_a_record(h):
     first = h.scan([failure("A")])
     ws = first["workspace_id"]
     assert [(e["from_state"], e["to_state"]) for e in db.list_finding_events(ws)] == [(None, "new")]
-    db.delete_scenario(ws, "A")
+    db.delete_scenario(ws, fid(ws, "A"))
     assert [(e["from_state"], e["to_state"]) for e in db.list_finding_events(ws)][-1] == ("new", "removed")

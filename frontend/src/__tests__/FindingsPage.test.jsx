@@ -11,7 +11,7 @@ import { getFindings, setFindingState } from '../api';
 import FindingsPage from '../pages/FindingsPage';
 
 const sql = {
-  id: 1, name: 'SQL injection in login', comp: 'src/auth.py', s: 9, o: 5, d: 6, rpn: 270, priority: 'Critical',
+  id: 1, finding_id: 'f_00000000000000a1', name: 'SQL injection in login', comp: 'src/auth.py', s: 9, o: 5, d: 6, rpn: 270, priority: 'Critical',
   priority_reason: 'Critical: RPN 270', impact: 'Attackers read every customer record', blast_radius: 'All customers',
   trigger: 'A crafted login request', evidence: 'src/auth.py:12 `q = "SELECT * FROM users WHERE n=" + name`',
   attack_chain: ['Send a quote in the name', 'Query runs with attacker text'],
@@ -27,18 +27,18 @@ const sql = {
   preventive: [{ id: 'p1', title: 'Ban string-built SQL in CI', detail: '', kind: 'guardrail', target: 'CI', verification: '', owner_role: 'developer', urgency: 'next' }],
 };
 const lowRpnCatastrophe = {
-  ...sql, id: 2, name: 'Backup deletion by any admin', comp: 'ops', s: 10, o: 2, d: 2, rpn: 40, priority: 'High',
+  ...sql, id: 2, finding_id: 'f_00000000000000a2', name: 'Backup deletion by any admin', comp: 'ops', s: 10, o: 2, d: 2, rpn: 40, priority: 'High',
   priority_reason: 'High: severity 10 floor, RPN 40 alone would be Medium', cwe: 'unmapped', root_cause: 'operational',
   root_cause_chain: null, evidence: '', corrective: [], preventive: [], source: 'import:Semgrep OSS', also_reported_by: [],
 };
-const minor = { ...sql, id: 3, name: 'Verbose error page', comp: 'web', s: 3, o: 4, d: 3, rpn: 36, priority: 'Low', priority_reason: 'Low: RPN 36',
+const minor = { ...sql, id: 3, finding_id: 'f_00000000000000a3', name: 'Verbose error page', comp: 'web', s: 3, o: 4, d: 3, rpn: 36, priority: 'Low', priority_reason: 'Low: RPN 36',
                 evidence: '', corrective: [], preventive: [], root_cause: 'engineering', root_cause_chain: null, source: 'fmea', also_reported_by: [] };
-const oldScan = { ...minor, id: 4, name: 'From an old scan', priority_reason: undefined, root_cause: undefined, cwe: undefined, source: undefined,
+const oldScan = { ...minor, id: 4, finding_id: 'f_00000000000000a4', name: 'From an old scan', priority_reason: undefined, root_cause: undefined, cwe: undefined, source: undefined,
                   corrective: undefined, preventive: undefined, root_cause_chain: undefined, also_reported_by: undefined };
 
 const findingsData = {
-  findings: [{ failure_mode: 'SQL injection in login', state: 'confirmed' }, { failure_mode: 'Backup deletion by any admin', state: 'fix_candidate' }],
-  events: [{ failure_mode: 'SQL injection in login', from_state: 'new', to_state: 'confirmed', actor: 'scan', note: '', at: '2026-11-20T10:00:00' }],
+  findings: [{ finding_id: 'f_00000000000000a1', failure_mode: 'SQL injection in login', state: 'confirmed' }, { finding_id: 'f_00000000000000a2', failure_mode: 'Backup deletion by any admin', state: 'fix_candidate' }],
+  events: [{ finding_id: 'f_00000000000000a1', failure_mode: 'SQL injection in login', from_state: 'new', to_state: 'confirmed', actor: 'scan', note: '', at: '2026-11-20T10:00:00' }],
 };
 
 const renderPage = (props = {}) => render(
@@ -137,7 +137,7 @@ describe('one finding, fully reviewable', () => {
     renderPage({ canDecideFindings: true });
     await userEvent.click(screen.getAllByRole('button', { name: /Backup deletion by any admin/ })[0]);
     await userEvent.click(screen.getByRole('button', { name: 'Mark fixed' }));
-    expect(setFindingState).toHaveBeenCalledWith(7, 'Backup deletion by any admin', 'fixed');
+    expect(setFindingState).toHaveBeenCalledWith(7, 'f_00000000000000a2', 'fixed');
     await waitFor(() => expect(getFindings).toHaveBeenCalledTimes(3));                              // reloaded after the change
   });
 
@@ -176,11 +176,11 @@ describe('review follow-ups', () => {
     const view = renderPage();
     await userEvent.click(screen.getAllByRole('button', { name: /SQL injection in login/ })[0]);
     expect(screen.getByRole('region', { name: 'Finding detail' })).toBeInTheDocument();
-    getFindings.mockResolvedValue({ findings: [{ failure_mode: 'SQL injection in login', state: 'accepted' }], events: [] });
+    getFindings.mockResolvedValue({ findings: [{ finding_id: 'f_00000000000000a1', failure_mode: 'SQL injection in login', state: 'accepted' }], events: [] });
     view.rerender(<FindingsPage persona="security_engineer" sel={{ projectId: 2 }} scope="project" hierarchy={[]}
                                 liveRisks={[sql]} workspaceId={8} canDecideFindings={false} />);
     expect(screen.queryByRole('region', { name: 'Finding detail' })).not.toBeInTheDocument();       // selection did not carry over
-    resolveOld({ findings: [{ failure_mode: 'SQL injection in login', state: 'fixed' }], events: [] });   // project 7 answers late
+    resolveOld({ findings: [{ finding_id: 'f_00000000000000a1', failure_mode: 'SQL injection in login', state: 'fixed' }], events: [] });   // project 7 answers late
     await userEvent.click(screen.getAllByRole('button', { name: /SQL injection in login/ })[0]);
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'Finding detail' })).getByText(/Risk accepted/)).toBeInTheDocument());
   });

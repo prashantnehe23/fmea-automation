@@ -167,7 +167,7 @@ export default function ScoringPage({ persona, sel, scope, liveRisks, hierarchy 
     if (workspaceId) {
       setSaveState('saving');
       try {
-        const saved = await postScoringAdjustment(workspaceId, selRisk.name, adj.s, adj.o, adj.d, reason);
+        const saved = await postScoringAdjustment(workspaceId, selRisk.finding_id, adj.s, adj.o, adj.d, reason);
         entry.saved = true;
         entry.flagged = saved.flagged;
         setSaveState('saved');

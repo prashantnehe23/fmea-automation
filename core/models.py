@@ -88,6 +88,7 @@ class ExploitPath(BaseModel):
 
 
 class FailureMode(BaseModel):
+    finding_id: str = ""                                    # B-061 (ADR-041): the stable id; failure_mode is display text
     failure_mode: str
     attack_chain: List[str]
     business_impact: str
@@ -111,6 +112,7 @@ class FailureMode(BaseModel):
 
 
 class ControlAssessment(BaseModel):
+    finding_id: str = ""                                    # B-061 (ADR-041): the stable id; failure_mode is display text
     failure_mode: str
     controls: Dict[str, str]
     control_maturity: str
@@ -118,6 +120,7 @@ class ControlAssessment(BaseModel):
 
 
 class RiskScore(BaseModel):
+    finding_id: str = ""                                    # B-061 (ADR-041): the stable id; failure_mode is display text
     failure_mode: str
     severity: int
     occurrence: int
@@ -144,6 +147,7 @@ class Action(BaseModel):
 
 
 class RemediationPlan(BaseModel):
+    finding_id: str = ""                                    # B-061 (ADR-041): the stable id; failure_mode is display text
     failure_mode: str
     corrective: List[Action] = Field(default_factory=list)
     preventive: List[Action] = Field(default_factory=list)
@@ -155,6 +159,7 @@ class RemediationPlan(BaseModel):
 
 class RootCause(BaseModel):
     """Where a finding's lasting fix lives (B-029, ADR-016). 'unclassified' when no domain could be named."""
+    finding_id: str = ""                                    # B-061 (ADR-041): the stable id; failure_mode is display text
     failure_mode: str
     primary: str = "unclassified"
     contributing: List[str] = Field(default_factory=list)
@@ -166,6 +171,7 @@ class RootCause(BaseModel):
 
 
 class ScenarioExplanation(BaseModel):
+    finding_id: str = ""                                    # B-061 (ADR-041): the stable id; failure_mode is display text
     failure_mode: str
     scenario_summary: str
     code_connection: str
@@ -179,6 +185,7 @@ class ScenarioLinkageReport(BaseModel):
 
 class ValidationResult(BaseModel):
     """Validator agent output: peer-review challenges and score adjustments."""
+    finding_id: str = ""                                    # B-061 (ADR-041): the stable id; failure_mode is display text
     failure_mode: str
     is_realistic: bool = True
     attack_chain_complete: bool = True
@@ -193,6 +200,7 @@ class ValidationResult(BaseModel):
 
 class RemediationResult(BaseModel):
     """Output of the auto-remediation agent for a single failure mode."""
+    finding_id: str = ""                                    # B-061 (ADR-041): the stable id; failure_mode is display text
     failure_mode: str
     before_rpn: int
     after_rpn: int = 0               # populated after rescan; 0 until then

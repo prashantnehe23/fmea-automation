@@ -277,7 +277,8 @@ def test_ac5_rescan_switches_thread_to_newest_scan(monkeypatch):
 
 def test_expert_adjustment_is_reflected_in_prefix(monkeypatch):
     seed()
-    db.save_adjustment(1, "Card token leak", 4, 3, 2, "WAF in front")
+    fid = next(f["finding_id"] for f in db.get_latest_snapshot(1)["findings"]["failures"] if f["failure_mode"] == "Card token leak")
+    db.save_adjustment(1, "Card token leak", 4, 3, 2, "WAF in front", finding_id=fid)
     calls = fake_llm(monkeypatch, [("ok", None, "stop")])
     chat.chat_turn(1, "q")
     system = calls[0]["messages"][0]["content"]
@@ -708,7 +709,7 @@ def test_b034_chat_apply_of_a_non_catastrophic_change_is_not_flagged(monkeypatch
 def test_ac12_manual_adjustments_report_source_and_priority():
     from api.main import app
     client = TestClient(app)
-    r = client.post("/api/scoring/adjustment", json={"workspace_id": 1, "failure_mode": "X", "new_s": 9,
+    r = client.post("/api/scoring/adjustment", json={"workspace_id": 1, "finding_id": "f_" + "0" * 16, "failure_mode": "X", "new_s": 9,
                                                       "new_o": 9, "new_d": 9, "justification": "manual"})
     assert r.status_code == 201 and r.json()["source"] == "manual" and r.json()["priority"] == "Critical"
     assert client.get("/api/scoring/adjustments/1").json()[0]["source"] == "manual"

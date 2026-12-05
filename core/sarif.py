@@ -310,13 +310,14 @@ _LEVEL = {"Critical": "error", "High": "error", "Medium": "warning", "Low": "not
 def export_sarif(result: dict, states: dict[str, str] | None = None) -> dict:
     """Our results (a stored scan, as plain dicts) as a SARIF 2.1.0 log."""
     states = states or {}
-    risks = {r.get("failure_mode"): r for r in result.get("risks") or []}
-    causes = {r.get("failure_mode"): r for r in result.get("root_causes") or []}
+    risks = {r.get("finding_id") or r.get("failure_mode"): r for r in result.get("risks") or []}
+    causes = {r.get("finding_id") or r.get("failure_mode"): r for r in result.get("root_causes") or []}
     rules: dict[str, dict] = {}
     results = []
     for f in result.get("failures") or []:
         name = f.get("failure_mode", "")
-        risk, cause = risks.get(name, {}), causes.get(name, {})
+        key = f.get("finding_id") or name
+        risk, cause = risks.get(key, {}), causes.get(key, {})
         cwe = f.get("cwe") or UNMAPPED
         ident = finding_identity(f.get("evidence"))
         rule_id = cwe if cwe != UNMAPPED else "FMEA-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:10]
@@ -334,11 +335,15 @@ def export_sarif(result: dict, states: dict[str, str] | None = None) -> dict:
                 "alsoReportedBy": list(f.get("also_reported_by") or []),
                 "rpn": risk.get("rpn"), "severity": risk.get("severity"), "occurrence": risk.get("occurrence"),
                 "detection": risk.get("detection"), "priority": risk.get("priority"),
-                "rootCause": cause.get("primary"), "state": states.get(name),
+                "rootCause": cause.get("primary"), "state": states.get(f.get("finding_id")) or states.get(name),
             },
         }
-        if ident:
-            item["partialFingerprints"] = {"findingIdentity/v1": ident}
+        fingerprints = {"findingIdentity/v1": ident} if ident else {}
+        if f.get("finding_id"):                                  # B-061 (ADR-041, correction B): the id other systems quote
+            item["properties"]["finding_id"] = f["finding_id"]
+            fingerprints["findingId/v1"] = f["finding_id"]
+        if fingerprints:
+            item["partialFingerprints"] = fingerprints
         where = _where(f.get("evidence"))
         if where:
             item["locations"] = [{"physicalLocation": {"artifactLocation": {"uri": quote(where[0], safe="/")},

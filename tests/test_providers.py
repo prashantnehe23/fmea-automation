@@ -154,7 +154,7 @@ def test_mismatched_embed_model_not_compared_and_reembedded(tmp_path, monkeypatc
     monkeypatch.setattr(db, "_DB_PATH", tmp_path / "t.db")
     settings.set_setting("active_model", "mistral-small-latest")
     old = np.ones(4, dtype=np.float32) / 2
-    locked = [{"failure_mode": "A", "attack_chain": ["s"], "embedding": old,
+    locked = [{"failure_mode": "A", "finding_id": "f_" + "a" * 16, "attack_chain": ["s"], "embedding": old,
                "embed_model": "text-embedding-3-small"}]
     monkeypatch.setattr(sr, "embed_text", lambda t: old)
     assert sr.find_matching_scenario("A", ["s"], locked) is None  # different vector space
@@ -162,7 +162,7 @@ def test_mismatched_embed_model_not_compared_and_reembedded(tmp_path, monkeypatc
     calls = []
     monkeypatch.setattr(db, "update_scenario_embedding", lambda *a: calls.append(a))
     sr.register_new_scenarios(1, "fp", [], [], locked)
-    assert calls and calls[0][1] == "A" and calls[0][3] == "mistral-embed"
+    assert calls and calls[0][1] == "f_" + "a" * 16 and calls[0][3] == "mistral-embed"
 
 
 # ── Chunked content (Mistral returns a list of text/thinking chunks) ──

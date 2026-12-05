@@ -16,7 +16,7 @@ function DiffView({ diff }) {
 
 const editBody = (e) => ({ file: e.file, start_line: e.start_line, end_line: e.end_line, replacement: e.replacement });
 
-export default function FixPanel({ workspaceId, scanId, failureMode, action, onClose }) {
+export default function FixPanel({ workspaceId, scanId, findingId, failureMode, action, onClose }) {
   const [state, setState]       = useState('loading');     // loading | ready | error | done
   const [error, setError]       = useState('');
   const [proposal, setProposal] = useState(null);
@@ -29,11 +29,11 @@ export default function FixPanel({ workspaceId, scanId, failureMode, action, onC
   useEffect(() => {
     let live = true;
     setState('loading'); setProposal(null); setEdits([]); setError(''); setOutcome(null);     // a new fix never shows the old one
-    proposeFix(workspaceId, scanId, failureMode, action.id)
+    proposeFix(workspaceId, scanId, findingId, action.id)
       .then(p => { if (live) { setProposal(p); setEdits(p.edits.map(editBody)); setState('ready'); } })
       .catch(e => { if (live) { setError(e.message); setState('error'); } });
     return () => { live = false; };
-  }, [workspaceId, scanId, failureMode, action.id]);
+  }, [workspaceId, scanId, findingId, action.id]);
 
   const changed = proposal && edits.some((e, i) => e.replacement !== proposal.edits[i].replacement);
 
@@ -42,7 +42,7 @@ export default function FixPanel({ workspaceId, scanId, failureMode, action, onC
     setDeciding(true);
     setError('');
     try {
-      const result = await recordFixDecision(workspaceId, scanId, failureMode, action.id, value, value === 'rejected' ? [] : edits);
+      const result = await recordFixDecision(workspaceId, scanId, findingId, action.id, value, value === 'rejected' ? [] : edits);
       if (value === 'rejected') { onClose(); return; }
       setOutcome(result);
       setDecision(value);

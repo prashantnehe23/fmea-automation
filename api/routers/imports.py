@@ -57,6 +57,6 @@ async def project_sarif(project_id: int):
     snap = db.get_latest_snapshot(workspace_id) if workspace_id else None
     if snap is None:
         raise HTTPException(status_code=404, detail="No scan stored for this project")
-    states = {r["failure_mode"]: r["state"] for r in db.get_locked_scenarios(workspace_id)}
+    states = {r["finding_id"]: r["state"] for r in db.get_locked_scenarios(workspace_id)}
     return JSONResponse(export_sarif(snap["findings"], states), media_type="application/sarif+json",
                         headers={"Content-Disposition": 'attachment; filename="fmea-results.sarif"'})
