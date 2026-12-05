@@ -2110,15 +2110,15 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 - [x] Rescan after a simulated algorithm change raises a drift finding (test) — phase 1: `test_a_rescan_after_an_algorithm_change_raises_a_drift_finding`, `test_a_real_pipeline_run_stores_the_inventory_and_the_next_scan_reports_drift`
 - [x] Standards table is versioned ontology data (FIPS 203/204/205, RFC 9180, NIST IR 8547, CNSA 2.0) and cited by findings — phase 1: `test_every_algorithm_and_finding_cites_a_standard_the_ontology_defines` and the `VERSIONS.lock` test in `tests/test_ontology.py` at 0.2.0
 - [x] CBOM export per scan (JSON), schema-checked, mapped to `fmea:` crypto types — phase 1: `tests/test_cbom.py`
-- [ ] CBOM export per release (phase 2)
-- [ ] Remediator emits KAT/interop/downgrade/fuzz stubs for a PQC migration finding (test) (phase 2)
+- [x] CBOM export per release (phase 2): a named, immutable freeze of the latest stored inventory, schema-valid, OSV results in `vulnerabilities` — `tests/test_b080_phase2b.py::test_a_release_freezes_the_latest_stored_inventory_as_a_valid_cyclonedx_document`, `::test_a_release_never_changes_and_its_label_cannot_be_reused`
+- [x] Remediator emits KAT/interop/downgrade/fuzz stubs for a PQC migration finding (test) (phase 2): deterministic templates that fail until filled in — `::test_stubs_exist_for_each_quantum_vulnerable_use_in_the_language_of_its_file_and_are_deterministic`, `::test_every_python_stub_fails_when_run_so_it_cannot_pass_as_evidence`
 - [x] PR check fails on a new use of a deprecated primitive (MD5/SHA-1, RSA for new encryption) (test) — phase 1: `tests/test_pr_check.py::test_a_new_use_of_a_deprecated_primitive_fails_the_check_with_file_line_and_citation` and four neighbours
 - [ ] Report in `docs/harness/B-080/` (phase 1 report written; closes with phase 2)
 
 **Phases (ADR-038, accepted 2026-12-05):**
 - **Phase 1 (deterministic, no model calls and no network at scan time):** inventory, drift, standards table, CBOM per scan and the PR-check criteria. It also adds the `Algorithm` and `CryptoAsset` classes to the ontology with a version bump.
 - **Phase 2 (after B-063 and B-073):** the remediator-stubs criterion, CBOM per release, the model context pass, the OSV/GHSA/`govulncheck` enrichers, the quantum-exposure factor and the agility policy.
-- **Phase 2a (built 2026-12-05, PR split approved by the anchor):** the `crypto` stage (after `root_cause`), the bounded model context pass as validated triples, manifest versions, the OSV enricher (best effort, `FMEA_OSV_LOOKUP`, default on, decided 2026-12-05), vocabulary 0.3.0. Tests: `tests/test_b080_phase2a.py`. **Phase 2b** (agility policy API, remediator stubs, CBOM per release) and **2c** (quantum-exposure factor: blocked on the engineer's choice) follow; the criteria for stubs and CBOM per release stay open until 2b.
+- **Phase 2a (built 2026-12-05, PR split approved by the anchor):** the `crypto` stage (after `root_cause`), the bounded model context pass as validated triples, manifest versions, the OSV enricher (best effort, `FMEA_OSV_LOOKUP`, default on, decided 2026-12-05), vocabulary 0.3.0. Tests: `tests/test_b080_phase2a.py`. **Phase 2b (built 2026-12-05):** agility policy (API only, `projects.crypto_policy`, enforced each scan), deterministic remediator stubs, CBOM per release (`cbom_releases`); tests `tests/test_b080_phase2b.py`. **2c** (quantum-exposure factor: blocked on the engineer's choice) follow; the criteria for stubs and CBOM per release stay open until 2b.
 
 ### B-081 · Live tier foundation: telemetry ingest + OCSF normalizer + ontology mapping `[ ]` PROPOSED — P2, ADR first (ADR-039, revised 2026-12-05; depends on B-087)
 
