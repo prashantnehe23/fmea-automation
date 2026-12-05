@@ -634,10 +634,10 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Scope:** more deterministic PR gates or a minimum-severity floor for classes of weakness (G-2, building on ADR-020 floors and the B-080 gate pattern); frame chat decision titles as data (G-5); run the secret redactor on typed business context (G-6).
 
 **Acceptance criteria:**
-- [ ] A diff whose text asks the model to lower a finding's severity cannot pass the PR check for a weakness class with a floor (test)
+- [x] A diff whose text asks the model to lower a finding's severity cannot pass the PR check for a weakness class with a floor (test) — 93b, ADR-029 amendment (accepted 2026-12-05): `tests/test_b093b_pr_floor.py::test_a_diff_that_asks_the_model_to_lower_a_floor_class_finding_cannot_pass` and 49 neighbours
 - [x] Chat decision titles reach prompts only inside an untrusted-data block (test) — 93a: `tests/test_b093a_context_and_titles.py::test_chat_decision_titles_reach_the_prompt_only_inside_a_data_block_and_the_decisions_stay_outside`, `::test_a_title_cannot_close_its_block_or_fake_a_decision`
 - [x] A secret pasted into business context is redacted before any prompt (test) — 93a: `::test_a_secret_in_business_context_is_redacted_and_ordinary_prose_is_kept`, `::test_no_prompt_built_from_the_context_carries_the_secret`, `::test_the_workspace_api_never_stores_or_returns_the_secret`
-- [ ] Threat model G-2, G-5 and G-6 closed; report in `docs/harness/B-093/` — G-5 and G-6 closed and reported (93a, 2026-12-05); G-2 is 93b, waiting for an accepted ADR-029 amendment
+- [x] Threat model G-2, G-5 and G-6 closed; report in `docs/harness/B-093/` (`report-93a.md`, `report-93b.md`)
 
 ### B-096 · Project Membership Screen `[ ]` APPROVED 2026-12-05 — P2 (after both lanes) — *follow-up from B-064*
 
