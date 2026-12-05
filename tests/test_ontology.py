@@ -13,10 +13,11 @@ from core.ontology import OntologyError, entity_uri, finding_uri, to_jsonld, to_
 
 LOCK = Path(ontology.VOCAB_PATH).with_name("VERSIONS.lock")
 QUOTE = "subprocess.call(user_input, shell=True)"
+FID = "f_0123456789abcdef"
 
 
 def fixture_abox():
-    f = finding_uri(QUOTE)
+    f = finding_uri(FID)
     loc = entity_uri("CodeLocation", "app_py_12")
     ev = entity_uri("Evidence", "e1")
     comp = entity_uri("Component", "api")
@@ -126,15 +127,20 @@ def test_added_domain_and_state_values_are_accepted_only_when_in_the_vocabulary(
 # --- finding_uri seam ---
 
 def test_finding_uri_is_stable_and_typed():
-    uri = finding_uri(QUOTE)
-    assert uri == finding_uri("  " + QUOTE + "  app.py:12")      # B-031 identity ignores paths and line numbers
+    uri = finding_uri(FID)
+    assert uri == "fmea:finding-" + FID == finding_uri(FID)         # the B-061 id (ADR-041) is the URI token
     assert uri.startswith("fmea:finding-")
     validate([(uri, "label", "x")])
 
 
-def test_finding_uri_refuses_a_finding_without_identity():
+@pytest.mark.parametrize("bad", ["", "return x", "f_ABC", "f_0123456789abcdef\n", None, "f_0123456789abcdef/x"])
+def test_finding_uri_refuses_anything_but_a_finding_id(bad):
     with pytest.raises(ValueError):
-        finding_uri("return x")
+        finding_uri(bad)
+
+
+def test_finding_uri_is_the_b061_seam_and_the_todo_is_gone():
+    assert "TODO(B-061)" not in Path(ontology.__file__).read_text()
 
 
 def test_entity_uri_rejects_unknown_types_and_malformed_ids():
@@ -232,7 +238,7 @@ def test_turtle_and_jsonld_parse_to_the_same_graph():
     assert len(ttl) == len(set(abox)) + len({s for s, _, _ in abox} | {o for _, p, o in abox if isinstance(o, str) and o.startswith("fmea:")})
     assert isomorphic(ttl, jld)
     ns = rdflib.Namespace("urn:fmea:")
-    assert (ns["finding-" + finding_uri(QUOTE).split("-")[1]], ns.severity, rdflib.Literal(9)) in ttl
+    assert (ns["finding-" + FID], ns.severity, rdflib.Literal(9)) in ttl
 
 
 def test_literal_escaping_round_trips_through_a_parser():
