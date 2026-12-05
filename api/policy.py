@@ -102,6 +102,8 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/pr-check"): "pr_check",
     ("GET", "/api/projects/{project_id}/pr-check"): "read",
     ("PUT", "/api/projects/{project_id}/pr-check"): "ci_config",
+    ("POST", "/api/portfolios/{portfolio_id}/inventory"): "ci_config",
+    ("GET", "/api/portfolios/{portfolio_id}/inventory"): "read",
     ("GET", "/api/projects/{project_id}/crypto/stubs"): "read",
     ("GET", "/api/projects/{project_id}/crypto/exposure"): "read",
     ("POST", "/api/projects/{project_id}/cbom-releases"): "ci_config",

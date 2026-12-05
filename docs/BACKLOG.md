@@ -2084,11 +2084,11 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 **Scope:** per ADR-040: stable gated URIs for all entities (finding ids from B-061, component map from ADR-006/025, project registry); customer asset inventory import (CMDB/CSV/JSON) as an ordered, best-effort enricher; catalog gating before any entity is created; entity-resolution service resolve(event or code location) to URI, used by B-083; node degree caps; conflicts logged for human resolution.
 
 **Acceptance criteria:**
-- [ ] Every entity carries a type and a catalog-gated URI (test)
-- [ ] At least two fixture inventory formats ingested; unmapped entries rejected and logged, never created as entities (test)
-- [ ] resolve() maps a fixture runtime event to the correct code-location URI (test) — the B-083 prerequisite
-- [ ] Degree cap: a ubiquitous component (auth middleware fixture) does not dominate the graph (test)
-- [ ] Report in `docs/harness/B-088/`
+- [x] Every entity carries a type and a catalog-gated URI (test) — `tests/test_b088_catalog.py::test_a_minted_uri_has_the_type_of_its_class_and_is_stable`, `::test_every_entry_of_a_built_catalog_has_a_type_matching_its_uri_and_a_source`, `::test_the_gate_accepts_cataloged_entities_and_rejects_everything_else_with_a_logged_reason`
+- [x] At least two fixture inventory formats ingested; unmapped entries rejected and logged, never created as entities (test) — `::test_the_csv_fixture_is_ingested_and_unmapped_rows_are_rejected_with_reasons`, `::test_the_json_fixture_is_ingested_...`, `::test_a_rejected_row_never_becomes_an_entity`, `::test_the_import_route_stores_entities_and_logs_rejections_...`
+- [x] resolve() maps a fixture runtime event to the correct code-location URI (test) — the B-083 prerequisite — `::test_resolve_maps_an_event_by_inventory_id_to_the_code_component_and_keeps_the_estate_uri`, `::test_resolve_maps_a_stack_frame_to_the_code_location_of_the_finding_and_otherwise_to_the_file`, `::test_resolve_never_guesses`
+- [x] Degree cap: a ubiquitous component (auth middleware fixture) does not dominate the graph (test) — `::test_an_auth_middleware_called_by_sixty_handlers_keeps_the_cap_and_nothing_else_loses_an_edge`
+- [x] Report in `docs/harness/B-088/`
 
 ### B-079 · Exploit-chain composition across findings (linker) + real-repo eval fixtures `[ ]` PROPOSED — P1, ADR first (ADR-037, revised 2026-12-05; depends on B-087)
 

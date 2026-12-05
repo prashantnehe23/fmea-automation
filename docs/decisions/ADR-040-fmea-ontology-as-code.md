@@ -43,3 +43,10 @@ We have the same problem in miniature, and it will get worse with the live tier:
 ## Amendment made during implementation of B-087 part 2 (2026-12-05)
 - **Finding URIs are `fmea:finding-<finding_id>`** (B-061, ADR-041, via `core.findings.finding_uri_token`). The registry and a stored scan export through `registry_triples` / `scan_triples`; chains wait for B-079.
 - Registry rows carry no root-cause domain, so only scan exports include `rootCauseDomain`.
+
+## Amendment made during implementation of B-088 (2026-12-05)
+- **Catalog** (`core/catalog.py`): the only place URIs are minted: `fmea:<type>-<16 hex of sha256(source|scope|key)>`, so a URI has its class's type and no raw string becomes an entity. `gate()` accepts a triple only when its entities are in the catalog with the types the predicate expects; the rest is rejected and logged. Sources: registry, code (the component map's source files, code locations and findings by their B-061 ids) and the customer inventory.
+- **Inventory import** (`core/inventory_import.py`): two generic formats (CSV; CMDB-style JSON), a class-to-type table in the vocabulary (`catalog.classes`), rejected-and-logged rows, exact repo and path linking (`implementedBy`) only. Scope: per portfolio. Decided 2026-12-05 (engineer via the anchor): import needs `ci_config`; degree cap 25.
+- **Degree cap** (`core/entity_graph.py`): edges (`dependsOn`, from the code index's cross-file calls) are kept heaviest first while both ends are under the cap; the rest are dropped and logged.
+- **`resolve()`** maps an event by exact inventory id, or exact file (and line), to a URI; otherwise None. Vocabulary 0.5.0.
+- **Known gap:** B-080 phase 1's crypto `CodeLocation` URIs hash file and line only and are not project-scoped, while the catalog's are; they appear only in crypto triples, not in the CBOM. To be unified when B-083 joins them.
