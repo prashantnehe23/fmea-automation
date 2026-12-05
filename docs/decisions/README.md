@@ -54,3 +54,4 @@ is reversed, a new ADR supersedes it rather than editing the old one.
 | [ADR-039](ADR-039-live-tier-runtime-correlation.md) | Live Tier: Code-Graph-Joined Runtime Correlation, Prediction and Response | Draft | 2026-12-05 |
 | [ADR-040](ADR-040-fmea-ontology-as-code.md) | The FMEA Ontology as Code (shared schema, gated identity, layered sources of truth) | Accepted | 2026-12-05 |
 | [ADR-041](ADR-041-stable-finding-id.md) | Stable Finding Id Across API, UI and Child Records | Accepted | 2026-12-05 |
+| [ADR-042](ADR-042-scans-as-durable-jobs.md) | Scans as Durable Jobs with One Id and a Bounded Queue | Draft | 2026-12-05 |
