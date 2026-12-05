@@ -5,10 +5,20 @@ The stage returns only `context` and `enrichment`; the inventory itself is built
 """
 from __future__ import annotations
 
+import logging
+
 from core import crypto_context, crypto_scan, osv
+
+_log = logging.getLogger(__name__)
 
 
 def run(code: str, scope: dict | None) -> dict:
-    files = crypto_scan.files_from_code(code, scope)
-    inventory = crypto_scan.scan(files, (scope or {}).get("secrets"))
-    return {"context": crypto_context.run(files, inventory), "enrichment": osv.enrich(inventory["assets"])}
+    """Never raises for an ordinary failure (a scan must not die of its crypto context); a spend stop, a provider block
+    and a replay miss are not ordinary failures and still stop the stage."""
+    try:
+        files = crypto_scan.files_from_code(code, scope)
+        inventory = crypto_scan.scan(files, (scope or {}).get("secrets"))
+        return {"context": crypto_context.run(files, inventory), "enrichment": osv.enrich(inventory["assets"])}
+    except Exception:
+        _log.warning("crypto stage failed", exc_info=True)
+        return {"context": {"status": "failed"}, "enrichment": {"status": "failed"}}

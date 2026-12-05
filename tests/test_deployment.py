@@ -275,11 +275,12 @@ def test_container_files_follow_the_adr():
     assert "USER " in docker and "USER root" not in docker      # non-root
     assert "npm run build" in docker                             # frontend built into the image
     assert "FMEA_DATA_DIR" in docker
+    assert "COPY docs/ontology/ docs/ontology/" in docker       # the ontology vocabulary is read at run time (B-087, B-080); CI caught its absence
     assert "127.0.0.1:8000:8000" in compose                      # not exposed until sign-in exists (B-015)
     assert "FMEA_SECRET_KEY" in compose and ":?" in compose      # compose refuses to start without it
     assert "volumes:" in compose
     ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
-    for must in ("memory/fmea.db", "core/settings.json", ".env", "node_modules"):
+    for must in ("memory/fmea.db", "core/settings.json", ".env", "node_modules", "!docs/ontology"):
         assert must in ignore
 
 

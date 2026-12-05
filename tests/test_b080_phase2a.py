@@ -241,3 +241,14 @@ def test_a_spend_stop_at_the_crypto_stage_keeps_the_deterministic_inventory(monk
     result = h.scan([failure("Something")], code=code)
     assert result["budget_reached"] and result["stages_not_run"][0] == "crypto"
     assert any(a["algorithm"] == "md5" for a in result["crypto_inventory"]["assets"])
+
+
+def test_an_ordinary_failure_in_the_stage_degrades_and_does_not_kill_the_scan(monkeypatch):
+    monkeypatch.setattr(crypto_scan, "scan", lambda *a, **k: 1 / 0)
+    assert crypto_stage.run("x = 1", None) == {"context": {"status": "failed"}, "enrichment": {"status": "failed"}}
+
+
+def test_the_image_carries_everything_the_stage_reads_at_run_time():
+    from pathlib import Path
+    docker = (Path(__file__).resolve().parent.parent / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY docs/ontology/ docs/ontology/" in docker and ontology.VOCAB_PATH.parent.name == "ontology"
