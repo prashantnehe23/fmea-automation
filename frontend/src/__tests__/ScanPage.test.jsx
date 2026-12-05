@@ -34,3 +34,27 @@ describe('Deep scan option (B-028)', () => {
     expect(screen.getByLabelText(DEEP)).toBeInTheDocument();
   });
 });
+
+describe('Learning memory option (B-092)', () => {
+  function withLearning(customerLearning, onUpdateProjectLearning) {
+    const h = [{ id: 'g1', name: 'Big', projects: [{ id: 'p1', name: 'sdk', repoUrl: 'https://github.com/a/b', customerLearning }] }];
+    render(<ScanPage persona="security" sel={sel} scope="project" hierarchy={h} scanHistory={{}} onScanComplete={() => {}}
+                     onUpdateProjectRepo={() => {}} onUpdateProjectLearning={onUpdateProjectLearning} onOpenSettings={() => {}} canDecideFindings />);
+  }
+
+  it('is on for a project that has not said otherwise, and says what it keeps', () => {
+    withLearning(undefined, () => {});
+    const box = screen.getByRole('checkbox', { name: /Learn from this project's findings/ });
+    expect(box).toBeChecked();
+    expect(screen.getByText(/finding names and attack chains/)).toBeInTheDocument();
+  });
+
+  it('shows the stored setting and changes it for that project', async () => {
+    const change = vi.fn();
+    withLearning(false, change);
+    const box = screen.getByRole('checkbox', { name: /Learn from this project's findings/ });
+    expect(box).not.toBeChecked();
+    await userEvent.setup().click(box);
+    expect(change).toHaveBeenCalledWith('p1', true);
+  });
+});

@@ -39,3 +39,9 @@ def real_auth():
 def _a_secret_key_so_keys_can_be_saved(monkeypatch):
     """B-090: without FMEA_SECRET_KEY no key or token is stored at all. Tests that exercise that delete it themselves."""
     monkeypatch.setenv("FMEA_SECRET_KEY", "mJ1v0m2n4o6q8s0u2w4y6A8C0E2G4I6K8M0O2Q4S6U8=")
+
+
+@pytest.fixture(autouse=True)
+def _record_mode_allowed_in_tests(monkeypatch):
+    """B-092: record mode needs FMEA_LLM_ALLOW_RECORD=1. The record/replay tests record on purpose; the guard's own tests delete it."""
+    monkeypatch.setenv("FMEA_LLM_ALLOW_RECORD", "1")

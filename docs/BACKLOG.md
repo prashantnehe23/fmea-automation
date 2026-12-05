@@ -616,10 +616,10 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Scope:** the learning-memory default is decided by the engineer and shown in the project settings. Record mode is refused unless an explicit development flag is set, and the docs say recordings are made from public repositories only. Update the customer statement.
 
 **Acceptance criteria:**
-- [ ] Learning memory follows the engineer-decided default for a new project, and the setting is visible and changeable per project (test)
-- [ ] `record` mode without the development flag refuses to start with a plain message (test)
-- [ ] The customer statement and threat model match (G-4 and G-7 closed)
-- [ ] Report in `docs/harness/B-092/`
+- [x] Learning memory follows the engineer-decided default for a new project (on, projects opt out), and the setting is visible and changeable per project (test) — `tests/test_b092_learning_and_record_guard.py::test_a_new_project_has_learning_on_and_the_setting_is_visible`, `::test_the_setting_can_be_turned_off_and_on_per_project_and_only_for_that_project`, `::test_a_scan_uses_the_projects_stored_setting_not_the_request`, `::test_an_existing_database_gains_the_column_with_learning_on`; front end `ScanPage.test.jsx` (Learning memory option)
+- [x] `record` mode without the development flag refuses to start with a plain message (test) — `::test_record_mode_without_the_development_flag_refuses_with_a_plain_message`, `::test_the_api_refuses_to_start_in_record_mode_without_the_flag`, `::test_record_mode_with_the_flag_and_the_other_modes_are_unchanged`
+- [x] The customer statement and threat model match (G-4 and G-7 closed) — C13 and section 4 of the statement; G-4 and G-7 closed in the threat model; `tests/test_b065_threat_model.py` checks the citations
+- [x] Report in `docs/harness/B-092/`
 
 ### B-093 · Threat-Model Hardening: PR Verdict Floor, Chat Framing, Business-Context Redaction `[ ]` APPROVED 2026-12-05 — P2 — *from the B-065 threat model, gaps G-2, G-5, G-6*
 

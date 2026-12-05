@@ -265,6 +265,16 @@ function Workspace({ user, status, onLogout }) {
     return newProject.id;
   };
 
+  const updateProjectLearning = async (projectId, customerLearning) => {
+    await updateProject(projectId, { customerLearning });
+    _applyHierarchy(hierarchy.map(p => ({
+      ...p,
+      projects: p.projects.map(pr =>
+        pr.id === projectId ? { ...pr, customerLearning } : pr,
+      ),
+    })));
+  };
+
   const updateProjectRepo = async (projectId, repoUrl) => {
     await updateProject(projectId, { repoUrl });
     _applyHierarchy(hierarchy.map(p => ({
@@ -413,6 +423,7 @@ function Workspace({ user, status, onLogout }) {
             workspaceId={workspaceId}
             onScanComplete={onScanComplete}
             onUpdateProjectRepo={updateProjectRepo}
+            onUpdateProjectLearning={updateProjectLearning}
             onAdjustmentSaved={refreshAdjustments}
           />
         </main>

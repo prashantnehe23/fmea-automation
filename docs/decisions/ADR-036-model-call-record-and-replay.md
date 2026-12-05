@@ -45,3 +45,7 @@ Accepted with the nine points above as written, and these answers (engineer, 202
 2. **Snapshot: fetched by script** from the SHA into a git-ignored folder; only the SHA and the recordings are committed.
 3. **Chat calls and embeddings are not covered now.** Added when B-076 needs rescans with locked scenarios.
 4. **Replay scale 1/50 with a ±25% tolerance** for timing tests; a virtual clock is the fallback if that proves flaky.
+
+
+## Amendment 2026-12-05 (B-092)
+Record mode is refused unless `FMEA_LLM_ALLOW_RECORD=1` is also set, at start-up and before any call is recorded (`core/llm_replay.py::check_mode`). A recorded reply can quote scanned code, so recordings are made from public repositories only. Replay and live are unaffected.

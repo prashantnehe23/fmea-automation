@@ -81,6 +81,8 @@ async def startup() -> None:
     from core.secrets import encrypt_stored_keys
     from core.retention import purge_now, start_background_purge
     from core.auth import bootstrap_admin_from_env
+    from core.llm_replay import check_mode
+    check_mode()                                # refuses record mode without FMEA_LLM_ALLOW_RECORD=1 (B-092)
     bootstrap_admin_from_env()
     encrypt_stored_keys()                       # raises with a clear message if FMEA_SECRET_KEY is invalid
     try:
