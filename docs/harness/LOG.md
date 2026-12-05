@@ -41,3 +41,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-087 part 1 | Design / Build / Verify / Review | Vocabulary, validator, serializers built test-first; review findings fixed; real-registry export open for part 2 |
 | 2026-12-05 | B-087 part 2 | Build / Verify | finding_uri on B-061 ids; registry and scan export with determinism and parse tests; serializers made linear; item done |
 | 2026-12-05 | B-089 | Build / Verify | Pipeline, actuary and PR check pair by finding_id; 4 new tests; self-review only |
+| 2026-12-05 | B-080 phase 1 | Design / Build / Verify / Release prep | Deterministic crypto inventory, drift, CBOM (CycloneDX 1.6, schema-checked), vocabulary 0.2.0, PR gate; 1071 passed; phase 2 open; self-review only |

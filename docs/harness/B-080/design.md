@@ -1,6 +1,6 @@
 # B-080 phase 1 — design (ADR-038 Accepted 2026-12-05; ADR-040)
 
-Status: **awaiting anchor approval** (build has not started). Phase 1 is deterministic: no model calls, no network at scan time.
+Status: approved by the anchor and engineer 2026-12-05 (CBOM option A, schema-checked; persistence in the snapshot; hardcoded keys via secret_scan; PR gate on diff lines). Built; see report.md. Phase 1 is deterministic: no model calls, no network at scan time.
 
 ## Context map
 - **New:** `core/crypto_scan.py` (rules, manifest inventory, inventory → triples, drift, PR-gate helper), `core/cbom.py` (export), `tests/test_crypto_scan.py`, `tests/test_cbom.py`, `tests/fixtures/crypto/<repoA,repoB>/`.
