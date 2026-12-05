@@ -16,6 +16,7 @@ import json
 import re
 from pathlib import PurePosixPath
 
+from core.untrusted import model_data_block
 from core.llm import call_llm, extract_json_text
 
 MAX_FILES = 3
@@ -108,10 +109,10 @@ def build_prompt(failure, action, shown: dict[str, str], label: str) -> str:
     return f"""You are a senior security engineer rewriting code to fix one weakness.
 
 === FINDING ===
-{failure.model_dump_json(indent=2, exclude={"exploit_path"})}
+{model_data_block('finding', failure.model_dump_json(indent=2, exclude={"exploit_path"}))}
 
 === THE ACTION TO IMPLEMENT (do this one) ===
-{json.dumps(chosen, indent=2)}
+{model_data_block('chosen_action', chosen)}
 {note}
 === CODE (original line numbers before the '|'; the numbers are not part of the code) ===
 {views}

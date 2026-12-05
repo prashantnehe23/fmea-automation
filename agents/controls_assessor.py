@@ -1,5 +1,6 @@
 import json
 
+from core.untrusted import model_data_block
 from core.llm import call_llm, extract_json_text, parse_json_list_leniently
 from core.llm_coercion import coerce_control_assessment_payload
 from core.models import ControlAssessment, FailureMode
@@ -25,7 +26,7 @@ Code:
 {code}
 
 Failure modes to assess (in order):
-{failures_json}
+{model_data_block('findings', failures_json)}
 
 Return a JSON array of {len(failures)} control assessment objects, one per failure mode,
 in the SAME ORDER as the input list.
