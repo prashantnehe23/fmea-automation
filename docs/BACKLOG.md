@@ -2015,13 +2015,14 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 
 **Acceptance criteria:**
 - [x] ADR-038 (revised) and ADR-040 accepted before implementation (engineer, 2026-12-05)
-- [ ] Inventory correctness on at least two fixture repos with known crypto usage, with file:line (tests)
-- [ ] Rescan after a simulated algorithm change raises a drift finding (test)
-- [ ] Standards table is versioned ontology data (FIPS 203/204/205, RFC 9180, NIST IR 8547, CNSA 2.0) and cited by findings
-- [ ] CBOM export per scan (JSON) and per release, mapped to `fmea:` crypto types
-- [ ] Remediator emits KAT/interop/downgrade/fuzz stubs for a PQC migration finding (test)
-- [ ] PR check fails on a new use of a deprecated primitive (MD5/SHA-1, RSA for new encryption) (test)
-- [ ] Report in `docs/harness/B-080/`
+- [x] Inventory correctness on at least two fixture repos with known crypto usage, with file:line (tests) — phase 1: `tests/test_crypto_scan.py::test_inventory_of_the_*_fixture_repo_has_exact_places`
+- [x] Rescan after a simulated algorithm change raises a drift finding (test) — phase 1: `test_a_rescan_after_an_algorithm_change_raises_a_drift_finding`, `test_a_real_pipeline_run_stores_the_inventory_and_the_next_scan_reports_drift`
+- [x] Standards table is versioned ontology data (FIPS 203/204/205, RFC 9180, NIST IR 8547, CNSA 2.0) and cited by findings — phase 1: `test_every_algorithm_and_finding_cites_a_standard_the_ontology_defines` and the `VERSIONS.lock` test in `tests/test_ontology.py` at 0.2.0
+- [x] CBOM export per scan (JSON), schema-checked, mapped to `fmea:` crypto types — phase 1: `tests/test_cbom.py`
+- [ ] CBOM export per release (phase 2)
+- [ ] Remediator emits KAT/interop/downgrade/fuzz stubs for a PQC migration finding (test) (phase 2)
+- [x] PR check fails on a new use of a deprecated primitive (MD5/SHA-1, RSA for new encryption) (test) — phase 1: `tests/test_pr_check.py::test_a_new_use_of_a_deprecated_primitive_fails_the_check_with_file_line_and_citation` and four neighbours
+- [ ] Report in `docs/harness/B-080/` (phase 1 report written; closes with phase 2)
 
 **Phases (ADR-038, accepted 2026-12-05):**
 - **Phase 1 (deterministic, no model calls and no network at scan time):** inventory, drift, standards table, CBOM per scan and the PR-check criteria. It also adds the `Algorithm` and `CryptoAsset` classes to the ontology with a version bump.

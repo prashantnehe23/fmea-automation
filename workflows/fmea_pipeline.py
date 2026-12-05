@@ -13,6 +13,7 @@ from agents.scenario_linkage import run_scenario_linkage
 from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
+from core import crypto_scan
 from core.line_numbers import number_lines
 from core.batch_merge import merge_contexts, merge_failures, merge_linkage
 from core.llm import get_call_count, get_model_name, get_salvage_count, reset_call_count
@@ -468,6 +469,7 @@ def run_fmea(
         "scope": scope,                    # B-033: what was examined and what was not
         "batches": len(parts),             # B-028 phase 0: passes over the code
         "discovery": discovery_report,     # B-028 phase B: how the findings were found, what was verified, what was not hunted
+        "crypto_inventory": crypto_scan.scan_for_pipeline(code, scope, workspace_id, persist),   # B-080 phase 1: deterministic, no model
         "model_replies_cut": get_salvage_count(),   # B-046: model answers used only in part; findings after the break were lost
         "model": get_model_name(),         # B-040: the model that produced this result (never switched silently)
         "provider": provider_for_model(get_model_name()),

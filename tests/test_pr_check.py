@@ -512,3 +512,58 @@ def test_a_file_the_pull_request_did_not_touch_is_not_the_pull_requests(ph):
     ph.scores["In another file"] = (9, 6, 6)
     out = ph.check([failure("Existing finding"), failure("In another file", "src/payments/charge.py:3 `eval(request.args['x'])`")])
     assert out["new"] == [] and out["verdict"] == "pass"
+
+
+# ── B-080 phase 1: deterministic gate on deprecated cryptographic primitives (ADR-038) ──
+
+MD5_FILE = "import hashlib\n\n\ndef digest(data):\n    return hashlib.md5(data).hexdigest()\n"
+
+
+def test_a_new_use_of_a_deprecated_primitive_fails_the_check_with_file_line_and_citation(ph, monkeypatch):
+    ph.baseline([failure("Existing")])
+    monkeypatch.setattr(pr_check, "fetch_contents", lambda ref, paths: ({p: MD5_FILE for p in paths}, {}))
+    ph.changes = {"src/payments/charge.py": [(5, 5)]}
+    out = ph.check([failure("Existing")])
+    assert out["verdict"] == "fail"
+    item = out["new"][0]
+    assert (item["file"], item["line"], item["rule"]) == ("src/payments/charge.py", 5, "crypto-deprecated-primitive")
+    assert "MD5" in item["failure_mode"] and "NIST SP 800-131A" in item["impact"]
+    assert "src/payments/charge.py:5" in out["comment_markdown"] and "MD5" in out["comment_markdown"]
+
+
+def test_a_deprecated_primitive_the_pull_request_did_not_touch_does_not_fail(ph, monkeypatch):
+    ph.baseline([failure("Existing")])
+    monkeypatch.setattr(pr_check, "fetch_contents", lambda ref, paths: ({p: MD5_FILE for p in paths}, {}))
+    ph.changes = {"src/payments/charge.py": [(40, 44)]}                           # the md5 call on line 5 is far from the change
+    out = ph.check([failure("Existing")])
+    assert out["verdict"] == "pass" and out["new"] == []
+
+
+def test_without_the_diff_nothing_is_called_new_so_the_crypto_gate_stays_silent(ph, monkeypatch):
+    ph.baseline([failure("Existing")])
+    monkeypatch.setattr(pr_check, "fetch_contents", lambda ref, paths: ({p: MD5_FILE for p in paths}, {}))
+    out = ph.check([failure("Existing")], pr_number=None)
+    assert out["verdict"] == "pass" and out["new"] == []
+
+
+def test_the_crypto_gate_still_fails_when_the_model_budget_is_reached(ph, monkeypatch):
+    ph.baseline([failure("A")])
+    monkeypatch.setattr(llm, "get_model_name", lambda: "gpt-5.1")
+    monkeypatch.setattr(pr_check, "fetch_contents", lambda ref, paths: ({p: MD5_FILE for p in paths}, {}))
+    ph.changes = {"src/payments/charge.py": [(5, 5)]}
+
+    def costly_surveyor(code, business_context=""):
+        llm._add_usage(calls=1, prompt=4_000_000, completion=10_000)
+        from core.models import SystemContext
+        return SystemContext(tiering={}, attack_surfaces=[], failure_domains=[])
+
+    monkeypatch.setattr(pipeline, "run_surveyor", costly_surveyor)
+    out = ph.check([failure("Never reached")], budget_usd=0.25)
+    assert out["budget_reached"] is True and out["verdict"] == "fail" and out["new"][0]["rule"] == "crypto-deprecated-primitive"
+
+
+def test_an_approved_primitive_in_the_diff_passes(ph, monkeypatch):
+    ph.baseline([failure("Existing")])
+    monkeypatch.setattr(pr_check, "fetch_contents", lambda ref, paths: ({p: MD5_FILE.replace("md5", "sha256") for p in paths}, {}))
+    ph.changes = {"src/payments/charge.py": [(5, 5)]}
+    assert ph.check([failure("Existing")])["verdict"] == "pass"
