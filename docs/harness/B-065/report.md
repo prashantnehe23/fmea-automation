@@ -13,7 +13,7 @@ Full suite: `1094 passed` (1079 before). The prompt test fails on the pre-change
 
 | Criterion | Status | Evidence |
 |---|---|---|
-| Each boundary names control and at least one test | done | `test_each_boundary_names_a_control_with_a_citation_or_code_path_and_at_least_one_test`, `test_every_citation_points_at_a_line_that_holds_the_quoted_text` (every `file:line «text»` checked), `test_every_named_test_exists` |
+| Each boundary names control and at least one test | done | `test_each_boundary_names_a_control_with_a_citation_or_code_path_and_at_least_one_test`, `test_every_citation_points_at_code_that_still_holds_the_quoted_text_near_the_cited_line` (every `file:line «text»` checked), `test_every_named_test_exists` |
 | Finding name with instructions only inside blocks | done | `test_hostile_text_reaches_every_later_prompt_only_inside_untrusted_blocks` (12 routes, the text is proved to reach each prompt), `test_a_finding_name_cannot_close_its_block_or_open_another`, `test_every_route_by_which_a_name_reaches_the_saboteur_is_covered`, `test_a_long_finding_list_is_never_cut` |
 | Statement matches the code | verified by tests for each claim; **engineer review open** | `test_every_customer_claim_has_code_evidence_and_a_test` and the tests the claims name; five statements had no test and got one (front end raw HTML, environment key on disk, telemetry columns, CBOM key bytes, outbound connections) |
 | Landing page claims nothing beyond it | **open** | L2 ("handled as data... they do not succeed") and L5 ("secrets redacted before any model sees them") claim more than the code supports. `test_the_landing_page_statements_in_the_flow_document_are_on_the_page_and_nothing_else_about_data_is` stops new unlisted claims |

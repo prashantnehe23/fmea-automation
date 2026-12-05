@@ -1,6 +1,6 @@
 # Faultmap threat model (B-065)
 
-Status: first version, 2026-12-05. It describes the system as the code is today (including B-073 record/replay, B-087 ontology exports and B-080 phase 1 crypto inventory and CBOM). It is a document and a test: `tests/test_b065_threat_model.py` fails when a citation below points at a line that no longer holds the quoted text, or when a named test no longer exists. A control is only listed if code backs it; what the code does not do is in the gaps table.
+Status: first version, 2026-12-05. It describes the system as the code is today (including B-073 record/replay, B-087 ontology exports and B-080 phase 1 crypto inventory and CBOM). It is a document and a test: `tests/test_b065_threat_model.py` fails when the text a citation quotes no longer exists in the cited file, or has moved more than 30 lines from the cited line, or when a named test no longer exists. A control is only listed if code backs it; what the code does not do is in the gaps table.
 
 How to read a row. **Control** cites `file:line «text»`, where the text must appear on that line. **Test** names a test that exercises the control. **Residual** says what is left over, with a gap id (G-n) when the gap is open.
 
