@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 import threading
 import time
 from pathlib import Path
@@ -27,6 +28,10 @@ class ReplayMiss(RuntimeError):
     """Replay found no recording for this request (the prompt, model or settings changed since it was made)."""
 
 
+_misses: list[ReplayMiss] = []     # B-070: agents may catch the miss and carry on; the stage that saw it still fails
+_fault_calls = 0                   # B-070: calls seen by the fault injector
+
+
 def mode() -> str:
     return os.environ.get("FMEA_LLM_MODE", "live").strip().lower() or "live"
 
@@ -39,8 +44,52 @@ def _file() -> Path:
 
 
 def _reset() -> None:
-    global _entries
+    global _entries, _fault_calls
     _entries = None
+    _fault_calls = 0
+    _misses.clear()
+
+
+def fault_calls() -> int:
+    return _fault_calls
+
+
+def inject_fault(provider_id: str, model: str) -> None:
+    """B-070 (ADR-036 point 9): raise a provider-shaped error on the Nth call (FMEA_LLM_FAULT_NTH, comma list) or at a
+    rate (FMEA_LLM_FAULT_RATE, seeded by FMEA_LLM_FAULT_SEED). FMEA_LLM_FAULT_KIND picks the error."""
+    global _fault_calls
+    nth, rate = os.environ.get("FMEA_LLM_FAULT_NTH"), float(os.environ.get("FMEA_LLM_FAULT_RATE") or 0)
+    if not nth and not rate:
+        return
+    with _lock:
+        _fault_calls += 1
+        n = _fault_calls
+    hit = n in {int(x) for x in nth.split(",")} if nth else False
+    if not hit and rate:
+        hit = random.Random(f"{os.environ.get('FMEA_LLM_FAULT_SEED', '0')}:{n}").random() < rate
+    if not hit:
+        return
+    import httpx
+    import openai
+    request = httpx.Request("POST", "https://fault.invalid/v1/chat/completions")
+    kind = os.environ.get("FMEA_LLM_FAULT_KIND", "server")
+
+    def status(cls, code):
+        return cls(f"injected {kind} fault", response=httpx.Response(code, request=request), body=None)
+    raise {
+        "rate_limit": lambda: status(openai.RateLimitError, 429),
+        "server": lambda: status(openai.InternalServerError, 500),
+        "auth": lambda: status(openai.AuthenticationError, 401),
+        "bad_request": lambda: status(openai.BadRequestError, 400),
+        "timeout": lambda: openai.APITimeoutError(request=request),
+        "connection": lambda: openai.APIConnectionError(request=request),
+    }[kind]()
+
+
+def raise_if_missed() -> None:
+    """Called when a stage ends: a recording miss that an agent swallowed still fails the stage."""
+    if _misses:
+        raise _misses.pop(0)
 
 
 def request_key(provider_id: str, kw: dict) -> str:
@@ -89,8 +138,10 @@ def replay_call(provider_id: str, kw: dict):
     with _lock:
         entry = _load().get(key)
     if entry is None:
-        raise ReplayMiss(f"No recording for this request in stage '{current_stage()}' (key {key[:12]}). "
+        miss = ReplayMiss(f"No recording for this request in stage '{current_stage()}' (key {key[:12]}). "
                          "The prompt, model or settings changed; make a new recording.")
+        _misses.append(miss)
+        raise miss
     time.sleep(entry["duration_s"] * float(os.environ.get("FMEA_LLM_REPLAY_SCALE", "0.02")))
     message = SimpleNamespace(content=entry["text"], refusal="refused" if entry["refusal"] else None)
     return SimpleNamespace(

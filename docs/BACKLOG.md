@@ -681,17 +681,18 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
-### B-070 · Explicit Timeout and Retry Policy on Every Model Call `[ ]` APPROVED 2026-12-02 — P1
+### B-070 · Explicit Timeout and Retry Policy on Every Model Call `[x]` APPROVED 2026-12-02 — P1 — built 2026-12-05
 
 **Why:** the main model client is built with the OpenAI SDK defaults (`core/llm.py`); the code sets no timeout or retry policy of its own (only the key check in `core/providers.py` does). One transient provider error late in a scan, after minutes of paid work, fails the whole scan. Found while analysing the 2026-12-02 scan failures; reliability review with the engineer.
 
 **Scope:** one place that sets timeout, a bounded number of retries with backoff and jitter for rate-limit, timeout, connection and 5xx errors, and a clear final error naming the stage; retries counted in telemetry and in the spend tracker; no retry for authentication, content-policy or budget errors.
 
 **Acceptance criteria:**
-- [ ] A fake model failing twice with a transient error and then succeeding completes the stage (test)
-- [ ] A fake model that always fails raises one error after the configured attempts, naming the stage (test)
-- [ ] Authentication, provider-block and budget errors are not retried (test)
-- [ ] Every retry appears in telemetry and in the scan's spend (test)
+- [x] A fake model failing twice with a transient error and then succeeding completes the stage (test) — `tests/test_b070_retry_policy.py::test_two_transient_failures_then_success`
+- [x] A fake model that always fails raises one error after the configured attempts, naming the stage (test) — `tests/test_b070_retry_policy.py::test_always_failing_raises_one_error_naming_stage_after_attempts`
+- [x] Authentication, provider-block and budget errors are not retried (test) — `tests/test_b070_retry_policy.py::test_non_transient_errors_are_not_retried, test_provider_block_and_budget_are_not_retried`
+- [x] Every retry appears in telemetry and in the scan's spend (test) — `tests/test_b070_retry_policy.py::test_retries_appear_in_telemetry_and_in_scan_calls`
+- [x] Added with the anchor (2026-12-05): fault injection (ADR-036 point 9) and a replay miss never swallowed — `test_replay_miss_is_not_retried`, `test_replay_miss_through_the_real_agent_and_pipeline_fails_naming_the_stage`. Code: `core/llm.py`, `core/llm_replay.py`, `core/telemetry.py` (B-070).
 
 ---
 

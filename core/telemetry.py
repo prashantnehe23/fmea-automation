@@ -88,6 +88,9 @@ def agent_span(agent_name: str):
     except Exception as exc:
         error_msg = str(exc)
         raise
+    else:
+        from core.llm_replay import raise_if_missed
+        raise_if_missed()                  # B-070: a replay miss that an agent swallowed must still fail the stage
     finally:
         _stage.reset(stage_token)
         duration_ms = (time.perf_counter() - t0) * 1000
@@ -99,6 +102,11 @@ def agent_span(agent_name: str):
             completion_tokens=after_c - before_c,
             error=error_msg,
         )
+
+
+def record_retry(stage: str, reason: str) -> None:
+    """B-070: one telemetry row per retried model call."""
+    _record(agent=f"{stage or 'unknown'}:retry", duration_ms=0, prompt_tokens=0, completion_tokens=0, error=reason)
 
 
 def _record(
