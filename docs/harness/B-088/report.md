@@ -1,5 +1,5 @@
 # B-088 — report
-**Outcome:** built (T7, the migration conversion, waits for B-062). Python `1274` tests expected (35 new in `tests/test_b088_catalog.py`).
+**Outcome:** done. Python `1283` tests (36 new in `tests/test_b088_catalog.py`). Decided by the engineer (2026-12-05): per-portfolio scope; only the generic CSV and CMDB-style JSON until a pilot customer shows a real export.
 ## Evidence
 | Criterion | Test |
 |---|---|
@@ -11,9 +11,9 @@
 Import is a new hostile-input boundary (threat model TB-17): size, row and field limits, labels sanitised, rejected rows never stored as entities, URIs hashed, `ci_config` to import. No model, network or new dependency (test proves the modules import none).
 ## Known gaps and limits
 - B-080 phase 1 crypto `CodeLocation` URIs are not project-scoped (file and line only); the catalog's are. Recorded in ADR-040; unify when B-083 joins them.
-- Linking an estate service to code is by exact file path only (a service whose path names a directory stays unlinked and is listed in the catalog log). Real CMDB export shapes are not yet known (Q2 is with the engineer); the two formats are generic fixtures, not a vendor's export.
+- Linking an estate service to code is by exact file path only (a service whose path names a directory stays unlinked and is listed in the catalog log). Real CMDB export shapes are not yet known (engineer: a vendor format comes once a pilot customer shows theirs); the two formats are generic fixtures, not a vendor's export.
 - A re-import adds and replaces; it does not remove entries missing from the new file.
-- The catalog is built on demand from a stored scan and the stored inventory; no route exposes `resolve` until B-083 has a consumer. Per-portfolio scope is the working default pending the engineer.
-- The two tables are in `_DDL` (`CREATE TABLE IF NOT EXISTS`), not yet a numbered migration (B-062 pending).
+- The catalog is built on demand from a stored scan and the stored inventory; no route exposes `resolve` until B-083 has a consumer. Per-portfolio scope is the engineer's decision.
+- The two tables are migration 4; `test_a_database_at_version_3_upgrades_to_4_and_gains_both_inventory_tables` proves an existing database gains them and keeps its data.
 ## Release notes
 New vocabulary 0.5.0, two tables, two routes, no pipeline change. Rollback: revert (tables stay unused).

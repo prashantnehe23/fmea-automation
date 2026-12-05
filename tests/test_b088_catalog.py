@@ -235,3 +235,27 @@ def test_the_catalog_makes_no_model_or_network_call():
         tree = ast.parse((root / module).read_text(encoding="utf-8"))
         names = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
         assert not {n for n in names if any(n == b or n.startswith(b + ".") for b in banned)}, module
+
+
+def test_a_database_at_version_3_upgrades_to_4_and_gains_both_inventory_tables(tmp_path, monkeypatch):
+    """B-062: schema changes are numbered migrations; get_db no longer runs DDL, so a table added any other way would not exist."""
+    import sqlite3
+    from memory import migrations
+    path = tmp_path / "v3.db"
+    migrations.forget()
+    migrations.ensure_schema(path, db.MIGRATIONS[:3])
+    assert migrations.user_version(path) == 3
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT INTO portfolios (name, created_at) VALUES ('Old', 'x')")
+    conn.commit()
+    assert not {"inventory_entries", "inventory_rejections"} & {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    conn.close()
+    migrations.forget()
+    monkeypatch.setattr(db, "_DB_PATH", path)
+    assert db.portfolio_exists(1)                                                   # opens the database through get_db, which upgrades it
+    assert migrations.user_version(path) == max(m.version for m in db.MIGRATIONS) >= 4
+    conn = sqlite3.connect(path)
+    assert {"inventory_entries", "inventory_rejections"} <= {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert conn.execute("SELECT name FROM portfolios").fetchone()[0] == "Old"      # existing data survived
+    conn.close()
+    migrations.forget()

@@ -5,5 +5,5 @@
 - [x] T4 `core/entity_graph.py`: degree cap — auth-middleware fixture
 - [x] T5 tables `inventory_entries`, `inventory_rejections` and routes `POST/GET /api/portfolios/{id}/inventory` (`ci_config` / `read`)
 - [x] T6 documents: ADR-040 amendment, threat model TB-17, statement C15, backlog
-- [ ] T7 convert the two tables to a B-062 numbered migration (B-062 is not on main yet)
+- [x] T7 the two tables are migration 4 (B-062) with an upgrade test from version 3
 - Verify: `python -m pytest tests -q`

@@ -24,9 +24,9 @@ def _today() -> str:
 
 
 def _connect() -> sqlite3.Connection:
+    db.ensure_schema()                                   # B-062: the table is made by migration 2
     conn = sqlite3.connect(str(db._DB_PATH), check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute(_DDL)
     return conn
 
 

@@ -20,7 +20,7 @@ Goal: stable gated URIs for every entity, an import of the customer's asset inve
 | Report | `docs/harness/B-088/report.md` |
 
 ## Answers (anchor, 2026-12-05)
-Q3 cap 25: yes. Q4 `ci_config`: yes. Q5: leave phase 1's CodeLocation URIs and record the gap. Q1 (per portfolio) and Q2 (which real CMDB export first) go to the engineer; building with per-portfolio scope and the two generic fixtures. Schema changes should use B-062's numbered migrations: not on main yet, so the two tables are in `_DDL` and are converted before the PR if B-062 lands first.
+Q3 cap 25: yes. Q4 `ci_config`: yes. Q5: leave phase 1's CodeLocation URIs and record the gap. **Decided by the engineer (2026-12-05): Q1 inventory is scoped per portfolio; Q2 only the generic CSV and CMDB-style JSON for now, a vendor format once a pilot customer shows their real export.** The two tables are migration 4 in `memory/db.py::MIGRATIONS` (B-062 landed).
 
 ## Questions (as asked)
 1. Inventory scope: **per portfolio** (my default: a customer is a portfolio) or install-wide?

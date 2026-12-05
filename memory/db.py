@@ -33,6 +33,7 @@ from typing import Any
 import numpy as np
 
 from core.paths import data_dir
+from memory import migrations
 from core.priority import lowers_catastrophic_severity
 
 _DB_PATH = data_dir(Path(__file__).resolve().parent) / "fmea.db"
@@ -41,8 +42,6 @@ _lock = threading.Lock()
 # ── Schema ─────────────────────────────────────────────────────────────────────
 
 _DDL = """
-PRAGMA journal_mode=WAL;
-
 CREATE TABLE IF NOT EXISTS workspaces (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     customer          TEXT    NOT NULL,
@@ -263,29 +262,6 @@ CREATE TABLE IF NOT EXISTS cbom_releases (
     UNIQUE (project_id, label)
 );
 
-CREATE TABLE IF NOT EXISTS inventory_entries (
-    portfolio_id INTEGER NOT NULL,
-    uri          TEXT    NOT NULL,
-    type         TEXT    NOT NULL,
-    label        TEXT    NOT NULL,
-    external_id  TEXT    NOT NULL,
-    repo         TEXT,
-    path         TEXT,
-    batch        TEXT    NOT NULL,
-    imported_at  TEXT    NOT NULL,
-    PRIMARY KEY (portfolio_id, uri)
-);
-
-CREATE TABLE IF NOT EXISTS inventory_rejections (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    portfolio_id INTEGER NOT NULL,
-    batch        TEXT    NOT NULL,
-    row          INTEGER NOT NULL,
-    item_id      TEXT,
-    reason       TEXT    NOT NULL,
-    imported_at  TEXT    NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS audit_events (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     ts       TEXT    NOT NULL,
@@ -310,40 +286,108 @@ _txn = threading.local()      # B-060: the open transaction of this thread, if a
 
 
 def get_db() -> sqlite3.Connection:
-    """Open (or create) fmea.db with WAL mode and create schema if needed. Inside transaction() every call shares one connection."""
+    """Open fmea.db. The schema is brought up to date once per process by memory/migrations.py (B-062), not on every connection.
+    Inside transaction() every call shares one connection."""
     if getattr(_txn, "conn", None) is not None:
         return _txn.conn
+    ensure_schema()
     conn = sqlite3.connect(str(_DB_PATH), check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.executescript(_DDL)
-    # Idempotent column migrations for existing telemetry rows
-    for _col_sql in (
-        "ALTER TABLE telemetry ADD COLUMN run_id TEXT",
-        "ALTER TABLE telemetry ADD COLUMN cost_usd REAL DEFAULT 0",
-        "ALTER TABLE scenarios ADD COLUMN embed_model TEXT",
-        "ALTER TABLE adjustments ADD COLUMN source TEXT DEFAULT 'manual'",
-        "ALTER TABLE adjustments ADD COLUMN flagged INTEGER DEFAULT 0",
-        "ALTER TABLE adjustments ADD COLUMN adjusted_by TEXT",
-        "ALTER TABLE scenarios ADD COLUMN identity_key TEXT",
-        "ALTER TABLE scenarios ADD COLUMN state TEXT DEFAULT 'confirmed'",     # B-031: existing rows count as confirmed
-        "ALTER TABLE scenarios ADD COLUMN state_scan_id INTEGER",
-        "ALTER TABLE scenarios ADD COLUMN state_changed_at TEXT",
-        "ALTER TABLE projects ADD COLUMN crypto_policy TEXT",                      # B-080 phase 2b: JSON, NULL = no policy
-        "ALTER TABLE projects ADD COLUMN customer_learning INTEGER DEFAULT 1",   # B-092: learning memory on, projects opt out
-        "ALTER TABLE chat_proposals ADD COLUMN decided_by TEXT",
-        "ALTER TABLE scenarios ADD COLUMN finding_id TEXT",                   # B-061 (ADR-041)
-        "ALTER TABLE adjustments ADD COLUMN finding_id TEXT",
-        "ALTER TABLE finding_events ADD COLUMN finding_id TEXT",
-        "ALTER TABLE chat_proposals ADD COLUMN finding_id TEXT",
-    ):
-        try:
-            conn.execute(_col_sql)
-            conn.commit()
-        except Exception:
-            pass  # column already exists
-    conn.commit()
-    _rebuild_scenarios(conn)
     return conn
+
+
+def ensure_schema() -> None:
+    migrations.ensure_schema(_DB_PATH, MIGRATIONS)
+
+
+_BASELINE_ALTERS = (
+    "ALTER TABLE telemetry ADD COLUMN run_id TEXT",
+    "ALTER TABLE telemetry ADD COLUMN cost_usd REAL DEFAULT 0",
+    "ALTER TABLE scenarios ADD COLUMN embed_model TEXT",
+    "ALTER TABLE adjustments ADD COLUMN source TEXT DEFAULT 'manual'",
+    "ALTER TABLE adjustments ADD COLUMN flagged INTEGER DEFAULT 0",
+    "ALTER TABLE adjustments ADD COLUMN adjusted_by TEXT",
+    "ALTER TABLE scenarios ADD COLUMN identity_key TEXT",
+    "ALTER TABLE scenarios ADD COLUMN state TEXT DEFAULT 'confirmed'",     # B-031: existing rows count as confirmed
+    "ALTER TABLE scenarios ADD COLUMN state_scan_id INTEGER",
+    "ALTER TABLE scenarios ADD COLUMN state_changed_at TEXT",
+    "ALTER TABLE projects ADD COLUMN customer_learning INTEGER DEFAULT 1",   # B-092: learning memory on, projects opt out
+    "ALTER TABLE chat_proposals ADD COLUMN decided_by TEXT",
+    "ALTER TABLE scenarios ADD COLUMN finding_id TEXT",                   # B-061 (ADR-041)
+    "ALTER TABLE adjustments ADD COLUMN finding_id TEXT",
+    "ALTER TABLE finding_events ADD COLUMN finding_id TEXT",
+    "ALTER TABLE chat_proposals ADD COLUMN finding_id TEXT",
+)
+
+
+def _migrate_1_baseline(conn: sqlite3.Connection) -> None:
+    """Everything that existed before versioning (B-062): the tables, the columns added since, and the scenarios rebuild.
+    Every step is idempotent, so a database of any earlier release (version 0) ends up the same as a new one."""
+    conn.executescript(_DDL)
+    for sql in _BASELINE_ALTERS:
+        try:
+            conn.execute(sql)
+        except sqlite3.OperationalError:
+            pass  # column already exists
+    _rebuild_scenarios(conn)
+
+
+def _migrate_2_job_and_spend_tables(conn: sqlite3.Connection) -> None:
+    """scan_jobs (B-060) and spend_log (B-063), which began as self-creating tables in their own modules."""
+    from memory import scan_jobs, spend_log
+    conn.execute(scan_jobs._DDL)
+    conn.execute(spend_log._DDL)
+
+
+def _migrate_3_project_crypto_policy(conn: sqlite3.Connection) -> None:
+    """B-080 phase 2b: the project's cryptographic policy (JSON, NULL = no policy). Guarded: a database written by the build
+    that added it before versioning already has the column."""
+    try:
+        conn.execute("ALTER TABLE projects ADD COLUMN crypto_policy TEXT")
+    except sqlite3.OperationalError as exc:
+        if "duplicate column" not in str(exc).lower():
+            raise
+
+
+_INVENTORY_DDL = """
+CREATE TABLE IF NOT EXISTS inventory_entries (
+    portfolio_id INTEGER NOT NULL,
+    uri          TEXT    NOT NULL,
+    type         TEXT    NOT NULL,
+    label        TEXT    NOT NULL,
+    external_id  TEXT    NOT NULL,
+    repo         TEXT,
+    path         TEXT,
+    batch        TEXT    NOT NULL,
+    imported_at  TEXT    NOT NULL,
+    PRIMARY KEY (portfolio_id, uri)
+);
+
+CREATE TABLE IF NOT EXISTS inventory_rejections (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    portfolio_id INTEGER NOT NULL,
+    batch        TEXT    NOT NULL,
+    row          INTEGER NOT NULL,
+    item_id      TEXT,
+    reason       TEXT    NOT NULL,
+    imported_at  TEXT    NOT NULL
+);
+"""
+
+
+def _migrate_4_inventory_tables(conn: sqlite3.Connection) -> None:
+    """B-088: the customer's asset inventory (per portfolio) and the log of rows that were rejected."""
+    for statement in _INVENTORY_DDL.split(";\n"):         # one statement at a time: a migration runs inside its own transaction
+        if statement.strip():
+            conn.execute(statement)
+
+
+MIGRATIONS = [
+    migrations.Migration(1, "baseline schema", _migrate_1_baseline, atomic=False),     # manages its own transaction (the scenarios rebuild)
+    migrations.Migration(2, "scan_jobs and spend_log tables", _migrate_2_job_and_spend_tables),
+    migrations.Migration(3, "projects.crypto_policy", _migrate_3_project_crypto_policy),
+    migrations.Migration(4, "inventory_entries and inventory_rejections", _migrate_4_inventory_tables),
+]
 
 
 _DDL_SCENARIOS_NEW = """CREATE TABLE scenarios_new (
