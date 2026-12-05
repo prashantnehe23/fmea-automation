@@ -200,7 +200,7 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
     with budget.spend_limit(limit) as tracker:
         try:
             result = run_fmea(scan_input.code, max_failure_modes=None, force_rerun=True, workspace=workspace,
-                              scope=scope, persist=False)
+                              scope=scope, persist=False, keep_partial=False)
         except budget.BudgetReached:
             result = None
         except ProviderBlocked as exc:

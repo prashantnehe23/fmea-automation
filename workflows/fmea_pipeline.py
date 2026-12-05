@@ -13,7 +13,7 @@ from agents.scenario_linkage import run_scenario_linkage
 from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
-from core import budget, crypto_scan
+from core import budget, crypto_scan, partial_result
 from core.line_numbers import number_lines
 from core.batch_merge import merge_contexts, merge_failures, merge_linkage
 from core.llm import get_call_count, get_model_name, get_salvage_count, reset_call_count
@@ -105,7 +105,28 @@ def _has_pending_imports(workspace) -> bool:
 
 
 @budget.guarded("scan")      # B-063: no scan runs without a spend ceiling (the pull-request check sets its own)
-def run_fmea(
+def run_fmea(code: str, *, keep_partial: bool = True, **kwargs) -> dict:
+    """run_fmea below, with a spend ceiling: when it is reached the findings so far come back (B-063, core/partial_result.py).
+    keep_partial=False lets BudgetReached propagate (the pull-request check handles it itself)."""
+    stopped_in = [""]
+    outer = kwargs.get("on_progress")
+
+    def track(stage: str) -> None:
+        stopped_in[0] = stage
+        if outer:
+            outer(stage)
+
+    kwargs["on_progress"] = track
+    try:
+        return _run_fmea(code, **kwargs)
+    except budget.BudgetReached as exc:
+        if not keep_partial:
+            raise
+        clear_scan_context()
+        return partial_result.build(exc, stopped_in[0], code, kwargs.get("scope"), kwargs.get("workspace"))
+
+
+def _run_fmea(
     code: str,
     *,
     max_failure_modes: int | None = DEFAULT_MAX_FAILURE_MODES,

@@ -590,17 +590,20 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
-### B-063 · Spend Ceiling on Every Scan Type `[ ]` APPROVED 2026-11-23 — P1
+### B-063 · Spend Ceiling on Every Scan Type `[x]` APPROVED 2026-11-23 — P1
 
 **Why:** `core/budget.py` guards the PR check only; interactive multi-batch and deep scans show an estimate but have no limit, and the customer pays the provider directly. Design review G8. Brings forward the budget part of B-028 phase D.
 
 **Scope:** per-scan USD ceiling (default from settings, lowerable per request) and a per-project daily ceiling, for pasted, GitHub, deep and PR scans; reaching it ends the scan with residual risk and a notice.
 
 **Acceptance criteria:**
-- [ ] Every scan type stops within one in-flight call of its ceiling (tests with a fake model)
-- [ ] Reaching the ceiling returns the findings so far and lists what was not examined, not an error (test)
-- [ ] The daily project ceiling refuses a new scan with a plain message (test)
-- [ ] Only administrators can raise the defaults (policy test)
+- [x] Every scan type stops within one in-flight call of its ceiling (tests with a fake model) — `tests/test_b063_spend_ceiling.py::test_a_scan_stops_within_one_call_of_its_ceiling`, `test_every_model_calling_entry_point_runs_under_a_ceiling` (scan, GitHub scan, remediation, fix proposal, business context; PR check keeps its own limit), `test_chat_pump_and_blocking_turn_run_under_the_turns_tracker`, `test_a_retry_does_not_start_once_the_ceiling_is_reached`, `test_replay_stops_at_the_same_call_as_the_recorded_run`
+- [x] Reaching the ceiling returns the findings so far and lists what was not examined, not an error (test) — `tests/test_b063_spend_ceiling.py::test_a_scan_stopped_after_the_saboteur_returns_its_findings_unscored`, `test_a_scan_stopped_before_any_finding_is_a_result_not_an_error`, `test_the_pull_request_check_still_sees_the_budget_exception`
+- [x] The daily project ceiling refuses a new scan with a plain message (test) — `tests/test_b063_spend_ceiling.py::test_the_daily_project_ceiling_refuses_a_new_scan_with_a_plain_message`, `test_scan_spend_is_added_to_the_day_and_capped_at_what_is_left`
+- [x] Only administrators can raise the defaults (policy test) — `tests/test_b063_spend_ceiling.py::test_only_administrators_change_the_ceilings`
+
+**Decided (engineer, 2026-12-05):** defaults USD 5.00 per scan, 1.00 per chat or fix request, 25.00 per project per day (settings `spend_ceiling_*_usd`; only administrators raise them via `PATCH /api/settings/spend`; a request may only lower its own ceiling with `max_spend_usd`); partial results approved as option A (stop at the stage boundary, unscored findings flagged `budget_stopped`, result carries `budget_reached`, `stages_not_run` and the not-examined manifest; a partial result is never saved to the registry, cache or learning memory); table `spend_log` approved, created idempotently in `memory/spend_log.py` (B-062 brings it into numbered migrations). Retries: `budget.check_before_call()` now runs before every attempt in `core/llm.py::_create`. Code: `core/budget.py`, `core/partial_result.py`, `workflows/fmea_pipeline.py` (`run_fmea` wrapper, `keep_partial`), `core/chat.py`, routers (B-063).
+**Not done / unverified:** the daily ceiling is not applied to the pull-request check (it has its own per-check limit); the frontend does not yet show `budget_reached`, `stages_not_run` or `budget_stopped` findings (priority text 'Not scored' is shown as is); no live-model run.
 
 ---
 

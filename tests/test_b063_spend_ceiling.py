@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core import budget, llm, llm_replay, providers, settings
-from memory import db
+from memory import db, spend_log
 from tests.test_b073_record_replay import FakeClient, record
 from tests.test_auth import CSRF, PASSWORD, _user, admin, app  # noqa: F401  (fixtures)
 
@@ -183,3 +183,70 @@ def test_scan_request_lowers_the_ceiling_and_a_reached_ceiling_is_a_plain_messag
     assert seen["limit"] == 1.0 and '"code": "budget_reached"' in body and "Nothing more was spent" in body
     TestClient(application, headers=CSRF).post("/api/scan", json={"code": "x", "max_spend_usd": 50.0})
     assert seen["limit"] == 5.0
+
+
+def _scan_that_stops_in(monkeypatch, stage, keep_partial=True):
+    import workflows.fmea_pipeline as pipeline
+    from core.models import ControlAssessment, FailureMode, SystemContext
+    fms = [FailureMode(failure_mode=n, attack_chain=["s"], business_impact="i", blast_radius="b", trigger="t", evidence="a.py:1 `x`")
+           for n in ("First", "Second")]
+    def stop(*a, **k):
+        raise budget.BudgetReached("The spend limit of $5.00 was reached.")
+    monkeypatch.setattr(pipeline, "run_surveyor", lambda *a, **k: SystemContext(tiering={}, attack_surfaces=[], failure_domains=[]))
+    monkeypatch.setattr(pipeline, "run_saboteur", lambda *a, **k: list(fms))
+    monkeypatch.setattr(pipeline, "_assess", lambda fs, pc: ([], [ControlAssessment(failure_mode=f.failure_mode, controls={}, control_maturity="Low", gaps=[]) for f in fs]))
+    target = {"saboteur": "run_saboteur", "root_cause": "run_root_cause_analyst", "actuary": "score_all_failures"}[stage]
+    monkeypatch.setattr(pipeline, target, stop)
+    return pipeline.run_fmea("def f():\n    pass\n", persist=False, force_rerun=True, keep_partial=keep_partial,
+                             scope={"manifest": [], "summary": {"examined": 1, "not_examined": 3}})
+
+
+def test_a_scan_stopped_after_the_saboteur_returns_its_findings_unscored(monkeypatch):
+    result = _scan_that_stops_in(monkeypatch, "root_cause")
+    assert result["budget_reached"] is True and result["stages_not_run"][0] == "root_cause" and "surveyor" not in result["stages_not_run"]
+    assert [f.failure_mode for f in result["failures"]] == ["First", "Second"]
+    assert all(r.budget_stopped and r.priority == "Not scored" for r in result["risks"])
+    assert all(not p.fixes and not p.corrective for p in result["remediations"])
+    assert result["scope"]["summary"]["not_examined"] == 3 and result["db_scan_id"] is None
+    from api.schemas import serialize_result
+    assert serialize_result(result)["risks"][0]["budget_stopped"] is True
+
+
+def test_a_scan_stopped_before_any_finding_is_a_result_not_an_error(monkeypatch):
+    result = _scan_that_stops_in(monkeypatch, "saboteur")
+    assert result["budget_reached"] and result["failures"] == [] and result["stages_not_run"][0] == "saboteur"
+
+
+def test_the_pull_request_check_still_sees_the_budget_exception(monkeypatch):
+    with pytest.raises(budget.BudgetReached):
+        _scan_that_stops_in(monkeypatch, "saboteur", keep_partial=False)
+
+
+def test_the_daily_project_ceiling_refuses_a_new_scan_with_a_plain_message(monkeypatch):
+    from api.main import app as application
+    ran = []
+    monkeypatch.setattr("api.routers.scan.run_fmea", lambda *a, **k: ran.append(1) or (_ for _ in ()).throw(Seen))
+    settings.set_setting("spend_ceiling_day_usd", 2.0)
+    ws = {"customer": "Acme", "project": "Pay", "function": "f", "business_tier": "t", "user_type": "u"}
+    from api.store import build_workspace
+    wid = db.upsert_workspace(build_workspace(__import__("api.schemas", fromlist=["WorkspaceIn"]).WorkspaceIn(**ws)))
+    spend_log.add_spend(wid, 2.5)
+    body = TestClient(application, headers=CSRF).post("/api/scan", json={"code": "x", "workspace": ws}).text
+    assert '"code": "daily_budget_reached"' in body and "daily spend limit" in body and "Try again tomorrow" in body
+    assert ran == []                                     # refused before anything ran
+
+
+def test_scan_spend_is_added_to_the_day_and_capped_at_what_is_left(monkeypatch):
+    from core.workspace import WorkspaceContext
+    ws = WorkspaceContext(customer="Acme", project="Pay", function="f", business_tier="t", user_type="u", business_context="")
+    wid = db.upsert_workspace(ws)
+    settings.set_setting("spend_ceiling_day_usd", 10.0)
+    settings.set_setting("spend_ceiling_scan_usd", 5.0)
+    spend_log.add_spend(wid, 7.0)
+    seen = {}
+    def spend():
+        budget.record("gpt-5.1", 400_000, 0)
+        seen["spent"] = budget._tracker.get().spent_usd
+        return budget._tracker.get().limit_usd
+    assert budget.run_scan(None, ws, spend) == 3.0       # 10 - 7 left today, below the 5.00 scan ceiling
+    assert seen["spent"] > 0 and abs(spend_log.spend_today(wid) - (7.0 + seen["spent"])) < 1e-9

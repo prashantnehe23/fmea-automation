@@ -38,12 +38,6 @@ from workflows.fmea_pipeline import run_fmea
 router = APIRouter()
 
 
-def _capped(requested, fn, *args, **kwargs):
-    """B-063: run a scan under the default ceiling, lowered by the request when it asks for less."""
-    with budget.ceiling("scan", requested):
-        return fn(*args, **kwargs)
-
-
 def _repo_error_event(exc: Exception, prefix: str = "") -> dict:
     """SSE error payload: a plain message (with a Settings action) for access problems, else the text as before."""
     if isinstance(exc, RepoAccessError):
@@ -180,7 +174,7 @@ async def github_scan(req: GithubScanRequest, request: Request):
         loop = asyncio.get_running_loop()
         fut = loop.run_in_executor(
             None,
-            lambda: _capped(req.max_spend_usd, run_fmea,
+            lambda: budget.run_scan(req.max_spend_usd, ws, run_fmea,
                 code,
                 max_failure_modes=req.max_failure_modes,
                 force_rerun=req.force_rerun,
