@@ -201,39 +201,47 @@ def find_matching_scenario(
     return None
 
 
+def prepare_registration(failures: list["FailureMode"], locked: list[dict]) -> dict:
+    """The embeddings register_new_scenarios needs (these are model calls), so that the writes can run inside a database
+    transaction without a network call in the middle (B-060)."""
+    embed_model = current_embed_model()
+    redo: dict[str, bytes] = {}
+    for row in locked:        # locked rows made by a different embedding model (e.g. provider switch)
+        if row.get("embedding") is not None and row.get("embed_model", embed_model) != embed_model:
+            try:
+                redo[row["finding_id"]] = embed_text(_scenario_text(row["failure_mode"], row.get("attack_chain", []))).tobytes()
+            except Exception:
+                pass  # keep the old embedding; retried on the next scan
+    vectors: list[bytes] = []
+    for failure in failures:
+        try:
+            vectors.append(embed_text(_scenario_text(failure.failure_mode, failure.attack_chain)).tobytes())
+        except Exception:
+            vectors.append(b"")
+    return {"embed_model": embed_model, "redo": redo, "vectors": vectors}
+
+
 def register_new_scenarios(
     workspace_id: int,
     fingerprint: str,
     failures: list["FailureMode"],
     risks: list["RiskScore"],
     locked: list[dict],
+    prepared: dict | None = None,
 ) -> None:
     """
     For each failure mode NOT already in the locked registry, compute an embedding
     and persist it to the scenarios table.  Locked scenarios are left untouched
     (INSERT OR IGNORE in db.upsert_scenario preserves first-run scores).
+    *prepared* is prepare_registration()'s result when the caller has already made the embeddings.
     """
-    embed_model = current_embed_model()
+    prepared = prepared or prepare_registration(failures, locked)
+    embed_model = prepared["embed_model"]
+    for finding_id, vec in prepared["redo"].items():
+        db.update_scenario_embedding(workspace_id, finding_id, vec, embed_model)
 
-    # Re-embed locked rows made by a different embedding model (e.g. provider switch)
-    for row in locked:
-        if row.get("embedding") is not None and row.get("embed_model", embed_model) != embed_model:
-            try:
-                vec = embed_text(_scenario_text(row["failure_mode"], row.get("attack_chain", [])))
-                db.update_scenario_embedding(workspace_id, row["finding_id"], vec.tobytes(), embed_model)
-            except Exception:
-                pass  # keep the old embedding; retried on the next scan
-
-    for failure, risk in zip(failures, risks):
+    for failure, risk, embedding_bytes in zip(failures, risks, prepared["vectors"]):
         # Always call upsert — INSERT OR IGNORE means locked ones won't be overwritten
-        try:
-            embedding_vec = embed_text(
-                _scenario_text(failure.failure_mode, failure.attack_chain)
-            )
-            embedding_bytes = embedding_vec.tobytes()
-        except Exception:
-            embedding_bytes = b""
-
         db.upsert_scenario(
             workspace_id=workspace_id,
             fingerprint=fingerprint,

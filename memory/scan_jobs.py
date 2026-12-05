@@ -1,0 +1,141 @@
+"""
+memory/scan_jobs.py — B-060 (ADR-042): the scan_jobs table. One row per scan, whatever its state; its id is the id
+everywhere (routes, events, UI). Created idempotently on first use; B-062 brings it into the numbered migrations.
+The request's code is not stored while a job waits or runs; a finished job keeps it only as long as source retention allows.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime
+
+import memory.db as db
+
+_DDL = """CREATE TABLE IF NOT EXISTS scan_jobs (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind            TEXT    NOT NULL,
+    state           TEXT    NOT NULL,
+    workspace_id    INTEGER,
+    owner_user_id   INTEGER,
+    created_at      TEXT    NOT NULL,
+    started_at      TEXT,
+    finished_at     TEXT,
+    stage           TEXT    DEFAULT '',
+    stages_done     TEXT    DEFAULT '[]',
+    cost_usd        REAL    DEFAULT 0,
+    budget_reached  INTEGER DEFAULT 0,
+    run_id          TEXT,
+    result_scan_id  INTEGER,
+    error_stage     TEXT,
+    error_message   TEXT,
+    cancel_requested INTEGER DEFAULT 0,
+    result_json     TEXT,
+    source_text     TEXT,
+    workspace_json  TEXT
+)"""
+RUNNING_STATES = ("queued", "running")
+
+
+def _connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(db._DB_PATH), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute(_DDL)
+    return conn
+
+
+def _now() -> str:
+    return datetime.now().isoformat()
+
+
+def _write(sql: str, args: tuple = ()) -> int:
+    with db._lock:
+        conn = _connect()
+        try:
+            cur = conn.execute(sql, args)
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+
+def create(kind: str, workspace_id: int | None, owner_user_id: int | None) -> int:
+    return _write("INSERT INTO scan_jobs (kind, state, workspace_id, owner_user_id, created_at) VALUES (?, 'queued', ?, ?, ?)",
+                  (kind, workspace_id, owner_user_id, _now()))
+
+
+def mark_started(job_id: int) -> bool:
+    """queued -> running; False when the job was cancelled while it waited."""
+    with db._lock:
+        conn = _connect()
+        try:
+            cur = conn.execute("UPDATE scan_jobs SET state='running', started_at=? WHERE id=? AND state='queued'", (_now(), job_id))
+            conn.commit()
+            return cur.rowcount == 1
+        finally:
+            conn.close()
+
+
+def set_stage(job_id: int, stage: str, done: list[str], cost_usd: float, run_id: str | None) -> None:
+    _write("UPDATE scan_jobs SET stage=?, stages_done=?, cost_usd=?, run_id=COALESCE(?, run_id) WHERE id=?",
+           (stage, json.dumps(done), cost_usd, run_id, job_id))
+
+
+def finish(job_id: int, state: str, *, result: dict | None = None, error_stage: str | None = None, error_message: str | None = None,
+           cost_usd: float | None = None, source: str | None = None, workspace: dict | None = None) -> None:
+    result_scan_id = (result or {}).get("db_scan_id")
+    _write("UPDATE scan_jobs SET state=?, finished_at=?, result_json=?, result_scan_id=?, budget_reached=?, error_stage=?, error_message=?,"
+           " cost_usd=COALESCE(?, cost_usd), source_text=?, workspace_json=? WHERE id=?",
+           (state, _now(), json.dumps(result, default=str) if result is not None else None, result_scan_id,
+            int(bool((result or {}).get("budget_reached"))), error_stage, error_message, cost_usd, source,
+            json.dumps(workspace) if workspace else None, job_id))
+
+
+def request_cancel(job_id: int) -> None:
+    _write("UPDATE scan_jobs SET cancel_requested=1 WHERE id=?", (job_id,))
+
+
+def cancel_queued(job_id: int) -> bool:
+    with db._lock:
+        conn = _connect()
+        try:
+            cur = conn.execute("UPDATE scan_jobs SET state='cancelled', finished_at=? WHERE id=? AND state='queued'", (_now(), job_id))
+            conn.commit()
+            return cur.rowcount == 1
+        finally:
+            conn.close()
+
+
+def get(job_id: int, with_result: bool = True) -> dict | None:
+    with db._lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM scan_jobs WHERE id=?", (job_id,)).fetchone()
+        finally:
+            conn.close()
+    if row is None:
+        return None
+    job = dict(row)
+    job["stages_done"] = json.loads(job["stages_done"] or "[]")
+    job["result"] = json.loads(job["result_json"]) if with_result and job["result_json"] else None
+    job["workspace"] = json.loads(job["workspace_json"]) if job["workspace_json"] else None
+    for k in ("result_json", "workspace_json"):
+        job.pop(k)
+    return job
+
+
+def fail_interrupted(reason: str) -> int:
+    """At start-up: a job that was queued or running when the server stopped did not finish and cannot be resumed."""
+    with db._lock:
+        conn = _connect()
+        try:
+            cur = conn.execute("UPDATE scan_jobs SET state='failed', finished_at=?, error_stage=COALESCE(NULLIF(stage, ''), 'queued'), error_message=?"
+                               " WHERE state IN ('queued', 'running')", (_now(), reason))
+            conn.commit()
+            return cur.rowcount
+        finally:
+            conn.close()
+
+
+def purge_sources(cutoff_iso: str) -> None:
+    _write("UPDATE scan_jobs SET source_text=NULL WHERE finished_at < ?", (cutoff_iso,))

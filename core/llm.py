@@ -23,7 +23,7 @@ import time
 
 import openai
 
-from core import budget, llm_replay, prompt_context
+from core import budget, job_context, llm_replay, prompt_context
 from core.provider_block import ProviderBlocked, is_provider_block
 from core.telemetry import current_stage
 
@@ -104,6 +104,7 @@ def _create(client, provider_id: str, **kw):
     attempts = max(1, int(os.environ.get("FMEA_LLM_MAX_ATTEMPTS", "4")))
     for attempt in range(1, attempts + 1):
         budget.check_before_call()           # B-063: a retry never starts once the ceiling is reached
+        job_context.check_cancelled()        # B-060: nor once the scan was cancelled
         try:
             return _attempt(client, provider_id, **kw)
         except Exception as exc:

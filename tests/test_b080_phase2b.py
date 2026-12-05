@@ -204,3 +204,20 @@ def test_only_security_roles_create_releases_and_every_role_may_read_them():
     assert POLICY[("POST", "/api/projects/{project_id}/cbom-releases")] == "ci_config"
     assert "ci_config" not in ROLE_PERMISSIONS["developer"] and "ci_config" in ROLE_PERMISSIONS["security_engineer"]
     assert POLICY[("GET", "/api/projects/{project_id}/cbom-releases/{label}")] == "read"
+
+
+def test_the_routes_work_on_a_scan_the_job_system_finished_and_not_on_a_partial_one(client):
+    """B-060: scans are jobs; a finished job's result is stored as the project's snapshot by finish_scan_result, which is what
+    the stubs and release routes read. A scan the spend ceiling stopped is never stored."""
+    from api.store import finish_scan_result
+    created = project(client)
+    workspace_id = db.upsert_workspace(WorkspaceContext(customer="Shop", project="api", function="", business_tier="Tier 1", user_type="u", business_context=""))
+    inventory = crypto_scan.scan(REPO)
+    inventory["stubs"] = crypto_stubs.stubs_for(inventory)
+    partial = {"workspace_id": workspace_id, "fingerprint": "fp-partial", "budget_reached": True, "crypto_inventory": inventory}
+    finish_scan_result(partial, "code")
+    assert client.get(f"/api/projects/{created['id']}/crypto/stubs").status_code == 409          # nothing stored from a partial scan
+    done = {"workspace_id": workspace_id, "fingerprint": "fp-done", "crypto_inventory": inventory}
+    finish_scan_result(done, "code")
+    assert len(client.get(f"/api/projects/{created['id']}/crypto/stubs").json()["stubs"]) == 2
+    assert client.post(f"/api/projects/{created['id']}/cbom-releases", json={"label": "from-job"}).status_code == 201

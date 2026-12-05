@@ -21,6 +21,7 @@ Design notes:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import sqlite3
@@ -282,8 +283,13 @@ CREATE TABLE IF NOT EXISTS oidc_logins (
 
 # ── Connection ─────────────────────────────────────────────────────────────────
 
+_txn = threading.local()      # B-060: the open transaction of this thread, if any
+
+
 def get_db() -> sqlite3.Connection:
-    """Open (or create) fmea.db with WAL mode and create schema if needed."""
+    """Open (or create) fmea.db with WAL mode and create schema if needed. Inside transaction() every call shares one connection."""
+    if getattr(_txn, "conn", None) is not None:
+        return _txn.conn
     conn = sqlite3.connect(str(_DB_PATH), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(_DDL)
@@ -1807,4 +1813,41 @@ def get_telemetry_summary(workspace_id: int, n_scans: int = 20) -> dict:
             "cost_summary": cost_summary,
         }
     finally:
+        conn.close()
+
+
+# ── One transaction across several of the functions above (B-060, ADR-042) ─────────────────────────────────────────
+
+class _TxnConn:
+    """The connection of an open transaction: each function's commit() and close() leave it to transaction()."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def __getattr__(self, name: str):
+        return getattr(self._conn, name)
+
+    def commit(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+@contextlib.contextmanager
+def transaction():
+    """Everything written through this module's functions inside the block is committed together, or not at all."""
+    if getattr(_txn, "conn", None) is not None:
+        raise RuntimeError("transactions do not nest")
+    conn = get_db()
+    conn.execute("BEGIN IMMEDIATE")
+    _txn.conn = _TxnConn(conn)
+    try:
+        yield
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        _txn.conn = None
         conn.close()
