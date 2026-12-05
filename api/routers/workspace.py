@@ -162,6 +162,12 @@ async def patch_project(project_id: int, body: ProjectPatch):
         kwargs["user_type"] = body.user_type
     if "customer_learning" in body.model_fields_set and body.customer_learning is not None:
         kwargs["customer_learning"] = body.customer_learning
+    if "crypto_policy" in body.model_fields_set:
+        from core import crypto_policy
+        try:
+            kwargs["crypto_policy"] = crypto_policy.validate(body.crypto_policy)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
     if kwargs:
         db.update_project(project_id, **kwargs)
     return {"updated": True, "id": project_id}

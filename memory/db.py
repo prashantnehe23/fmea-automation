@@ -251,6 +251,17 @@ CREATE TABLE IF NOT EXISTS pr_check_config (
     updated_at    TEXT
 );
 
+CREATE TABLE IF NOT EXISTS cbom_releases (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  INTEGER NOT NULL,
+    label       TEXT    NOT NULL,
+    snapshot_id INTEGER,
+    created_by  TEXT,
+    created_at  TEXT    NOT NULL,
+    cbom_json   TEXT    NOT NULL,
+    UNIQUE (project_id, label)
+);
+
 CREATE TABLE IF NOT EXISTS audit_events (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     ts       TEXT    NOT NULL,
@@ -288,6 +299,7 @@ def get_db() -> sqlite3.Connection:
         "ALTER TABLE scenarios ADD COLUMN state TEXT DEFAULT 'confirmed'",     # B-031: existing rows count as confirmed
         "ALTER TABLE scenarios ADD COLUMN state_scan_id INTEGER",
         "ALTER TABLE scenarios ADD COLUMN state_changed_at TEXT",
+        "ALTER TABLE projects ADD COLUMN crypto_policy TEXT",                      # B-080 phase 2b: JSON, NULL = no policy
         "ALTER TABLE projects ADD COLUMN customer_learning INTEGER DEFAULT 1",   # B-092: learning memory on, projects opt out
         "ALTER TABLE chat_proposals ADD COLUMN decided_by TEXT",
         "ALTER TABLE scenarios ADD COLUMN finding_id TEXT",                   # B-061 (ADR-041)
@@ -1450,11 +1462,12 @@ def list_portfolios() -> list[dict]:
             "SELECT id, name, created_at FROM portfolios ORDER BY id"
         ).fetchall()]
         projects = [dict(r) for r in conn.execute(
-            "SELECT id, portfolio_id, name, repo_url, business_tier, user_type, created_at, customer_learning "
+            "SELECT id, portfolio_id, name, repo_url, business_tier, user_type, created_at, customer_learning, crypto_policy "
             "FROM projects ORDER BY id"
         ).fetchall()]
         for pr in projects:
             pr["customer_learning"] = pr["customer_learning"] != 0
+            pr["crypto_policy"] = json.loads(pr["crypto_policy"]) if pr["crypto_policy"] else None
         project_map: dict[int, list] = {p["id"]: [] for p in portfolios}
         for pr in projects:
             pid = pr["portfolio_id"]
@@ -1514,6 +1527,64 @@ def create_project(
             conn.close()
 
 
+def crypto_policy_for_workspace(workspace_id: int) -> dict | None:
+    """The crypto agility policy of the project a workspace belongs to, or None (B-080 phase 2b)."""
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT pr.crypto_policy FROM workspaces w JOIN portfolios po ON po.name = w.customer "
+                           "JOIN projects pr ON pr.portfolio_id = po.id AND pr.name = w.project WHERE w.id=?", (workspace_id,)).fetchone()
+    finally:
+        conn.close()
+    return json.loads(row["crypto_policy"]) if row and row["crypto_policy"] else None
+
+
+def project_workspace(project_id: int) -> dict | None:
+    """{workspace_id, project, repo_url} of a project that has a workspace (it has been scanned), else None."""
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT w.id AS workspace_id, pr.name AS project FROM projects pr JOIN portfolios po ON po.id = pr.portfolio_id "
+                           "JOIN workspaces w ON w.customer = po.name AND w.project = pr.name WHERE pr.id=?", (project_id,)).fetchone()
+    finally:
+        conn.close()
+    return dict(row) if row else None
+
+
+class ReleaseExists(ValueError):
+    pass
+
+
+def create_cbom_release(project_id: int, label: str, snapshot_id: int | None, created_by: str, cbom_json: str) -> None:
+    """Store a named, never-changed CBOM for a project (B-080 phase 2b). The label is unique per project."""
+    with _lock:
+        conn = get_db()
+        try:
+            try:
+                conn.execute("INSERT INTO cbom_releases (project_id, label, snapshot_id, created_by, created_at, cbom_json) VALUES (?, ?, ?, ?, ?, ?)",
+                             (project_id, label, snapshot_id, created_by, datetime.now().isoformat(), cbom_json))
+            except sqlite3.IntegrityError:
+                raise ReleaseExists(label) from None
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def list_cbom_releases(project_id: int) -> list[dict]:
+    conn = get_db()
+    try:
+        return [dict(r) for r in conn.execute("SELECT label, snapshot_id, created_by, created_at FROM cbom_releases WHERE project_id=? ORDER BY id", (project_id,))]
+    finally:
+        conn.close()
+
+
+def get_cbom_release(project_id: int, label: str) -> str | None:
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT cbom_json FROM cbom_releases WHERE project_id=? AND label=?", (project_id, label)).fetchone()
+    finally:
+        conn.close()
+    return row["cbom_json"] if row else None
+
+
 def project_learning(customer: str, project: str) -> bool | None:
     """The learning-memory setting of the project a workspace belongs to (portfolio name = customer), or None when
     there is no such project (B-092)."""
@@ -1532,6 +1603,7 @@ def update_project(
     business_tier=_UNSET,
     user_type=_UNSET,
     customer_learning=_UNSET,
+    crypto_policy=_UNSET,
 ) -> None:
     """Update mutable project fields. Fields left as _UNSET are not changed.
     Pass None explicitly to clear a nullable field (e.g. repo_url=None)."""
@@ -1549,6 +1621,9 @@ def update_project(
     if customer_learning is not _UNSET:
         sets.append("customer_learning=?")
         params.append(int(bool(customer_learning)))
+    if crypto_policy is not _UNSET:
+        sets.append("crypto_policy=?")
+        params.append(json.dumps(crypto_policy, sort_keys=True) if crypto_policy else None)
     if not sets:
         return
     params.append(project_id)
