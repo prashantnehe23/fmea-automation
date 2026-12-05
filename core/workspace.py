@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core import budget
 from core.paths import data_dir
 from core.untrusted import code_block
 
@@ -116,6 +117,7 @@ def list_workspaces() -> list[WorkspaceContext]:
 
 # ── Business context enrichment ──────────────────────────────────────────────────
 
+@budget.guarded("request")      # B-063
 def enrich_business_context(ws: WorkspaceContext, code_snippet: str) -> str:
     """
     Produce a 2-3 sentence business context paragraph via one small LLM call.

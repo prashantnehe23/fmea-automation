@@ -103,6 +103,7 @@ def _create(client, provider_id: str, **kw):
     and written to telemetry as '<stage>:retry'. Blocks, authentication, budget and replay misses are never retried."""
     attempts = max(1, int(os.environ.get("FMEA_LLM_MAX_ATTEMPTS", "4")))
     for attempt in range(1, attempts + 1):
+        budget.check_before_call()           # B-063: a retry never starts once the ceiling is reached
         try:
             return _attempt(client, provider_id, **kw)
         except Exception as exc:

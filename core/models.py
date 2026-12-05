@@ -132,6 +132,7 @@ class RiskScore(BaseModel):
     severity_rationale: str
     occurrence_rationale: str
     detection_rationale: str
+    budget_stopped: bool = False                            # B-063: not scored because the spend ceiling was reached
 
 
 class Action(BaseModel):

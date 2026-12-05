@@ -17,7 +17,7 @@ import re
 
 from fastapi import APIRouter, HTTPException, Request
 
-from api.schemas import ApiKeyBody, CustomModelBody, EndpointBody, ModelPatch, ReasoningPatch, RepoCredentialBody
+from api.schemas import ApiKeyBody, CustomModelBody, EndpointBody, ModelPatch, ReasoningPatch, RepoCredentialBody, SpendPatch
 from core.costs import AVAILABLE_MODELS, FALLBACK_RATES, all_models, custom_models, get_rates, rates_known, refresh_pricing
 from core import auth, providers, repo_credentials
 from core.secrets import SecretKeyMissing
@@ -77,6 +77,27 @@ async def set_model(body: ModelPatch, request: Request):
     set_setting("active_model", body.model)
     auth.record_event(request.state.user, "model_changed", body.model)
     return {"active_model": body.model}
+
+
+def _spend_state() -> dict:
+    return {f"{k}_usd": get_setting(f"spend_ceiling_{k}_usd") for k in ("scan", "request", "day")}
+
+
+@router.get("/api/settings/spend")
+async def get_spend():
+    """B-063: the spend ceilings (USD per scan, per chat/fix request, per project per day)."""
+    return _spend_state()
+
+
+@router.patch("/api/settings/spend")
+async def set_spend(body: SpendPatch, request: Request):
+    """B-063: raise or lower the default ceilings. Administrators only (the 'settings' permission)."""
+    for kind in ("scan", "request", "day"):
+        value = getattr(body, f"{kind}_usd")
+        if value is not None:
+            set_setting(f"spend_ceiling_{kind}_usd", value)
+    auth.record_event(request.state.user, "spend_ceiling_changed", str(_spend_state()))
+    return _spend_state()
 
 
 def _reasoning_state() -> dict:
