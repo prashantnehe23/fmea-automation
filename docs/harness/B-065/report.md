@@ -32,3 +32,6 @@ Self-review only (no fresh-subagent review), as for B-061, B-089 and B-080 phase
 
 ## Release notes
 Prompt text changes in 14 places; documents added. No migration, no dependency. Rollback: revert the PR. Monitor: finding counts and recall on the next live benchmark run; names that fail to pair (fall back to position) in logs.
+
+## Follow-up N2a (2026-12-05, engineer's decisions via the anchor)
+Landing page corrected: L5 now says "recognised secrets"; L2 says README and model-derived text are passed as marked data, that code is read as text, and what the adversarial benchmark showed (backlog B-025 note: both models still found the seeded issues). `docs/CUSTOMER-DATA-FLOW.md` section 5 updated; the claims-listing test passes unchanged in logic. Criterion 3 stays open for the engineer's review of the statement and the page. Gaps became items: G-3 B-090, G-1 B-091, G-4 and G-7 B-092, G-2/G-5/G-6 B-093.
