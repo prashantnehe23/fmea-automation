@@ -11,6 +11,7 @@ from core import budget, llm, llm_replay, providers, settings
 from memory import db, spend_log
 from tests.test_b073_record_replay import FakeClient, record
 from tests.test_auth import CSRF, PASSWORD, _user, admin, app  # noqa: F401  (fixtures)
+from tests.test_pr_check import ph  # noqa: F401  (fixture)
 
 
 class BigClient(FakeClient):
@@ -185,41 +186,79 @@ def test_scan_request_lowers_the_ceiling_and_a_reached_ceiling_is_a_plain_messag
     assert seen["limit"] == 5.0
 
 
-def _scan_that_stops_in(monkeypatch, stage, keep_partial=True):
+def _fake_agents(monkeypatch):
+    """Deterministic stand-ins for every model-calling stage; returns the names of the stages in the order they are patched."""
+    import agents.llm_judge as judge
     import workflows.fmea_pipeline as pipeline
-    from core.models import ControlAssessment, FailureMode, SystemContext
+    from core.models import ControlAssessment, FailureMode, RemediationPlan, RiskScore, RootCause, ScenarioLinkageReport, SystemContext, ValidationResult
     fms = [FailureMode(failure_mode=n, attack_chain=["s"], business_impact="i", blast_radius="b", trigger="t", evidence="a.py:1 `x`")
            for n in ("First", "Second")]
-    def stop(*a, **k):
-        raise budget.BudgetReached("The spend limit of $5.00 was reached.")
-    monkeypatch.setattr(pipeline, "run_surveyor", lambda *a, **k: SystemContext(tiering={}, attack_surfaces=[], failure_domains=[]))
+    monkeypatch.setattr(pipeline, "run_surveyor", lambda *a, **k: SystemContext(tiering={"a": "1"}, attack_surfaces=[], failure_domains=[]))
     monkeypatch.setattr(pipeline, "run_saboteur", lambda *a, **k: list(fms))
-    monkeypatch.setattr(pipeline, "_assess", lambda fs, pc: ([], [ControlAssessment(failure_mode=f.failure_mode, controls={}, control_maturity="Low", gaps=[]) for f in fs]))
-    target = {"saboteur": "run_saboteur", "root_cause": "run_root_cause_analyst", "actuary": "score_all_failures"}[stage]
-    monkeypatch.setattr(pipeline, target, stop)
-    return pipeline.run_fmea("def f():\n    pass\n", persist=False, force_rerun=True, keep_partial=keep_partial,
-                             scope={"manifest": [], "summary": {"examined": 1, "not_examined": 3}})
+    monkeypatch.setattr(pipeline, "_assess", lambda fs, pc: ([ScenarioLinkageReport(explanations=[])], [
+        ControlAssessment(failure_mode=f.failure_mode, controls={}, control_maturity="Low", gaps=[]) for f in fs]))
+    monkeypatch.setattr(pipeline, "run_root_cause_analyst", lambda fs, cs: [RootCause(failure_mode=f.failure_mode, primary="code") for f in fs])
+    monkeypatch.setattr(pipeline, "score_all_failures", lambda fs, cs, ctx, **k: [
+        RiskScore(failure_mode=f.failure_mode, severity=6, occurrence=5, detection=4, rpn=120, priority="High", justification="j",
+                  severity_rationale="", occurrence_rationale="", detection_rationale="") for f in fs])
+    monkeypatch.setattr(pipeline, "run_sre_agent", lambda f, c, r, **k: RemediationPlan(failure_mode=f.failure_mode, fixes=["fix it"]))
+    monkeypatch.setattr(pipeline, "run_validator", lambda fs, rs: [ValidationResult(failure_mode=f.failure_mode, verdict="ok") for f in fs])
+    monkeypatch.setattr(pipeline, "run_llm_judge", lambda *a, **k: [judge._empty_verdict(x) for x in judge._JUDGED_AGENTS])
+    return pipeline
 
 
-def test_a_scan_stopped_after_the_saboteur_returns_its_findings_unscored(monkeypatch):
-    result = _scan_that_stops_in(monkeypatch, "root_cause")
-    assert result["budget_reached"] is True and result["stages_not_run"][0] == "root_cause" and "surveyor" not in result["stages_not_run"]
-    assert [f.failure_mode for f in result["failures"]] == ["First", "Second"]
-    assert all(r.budget_stopped and r.priority == "Not scored" for r in result["risks"])
-    assert all(not p.fixes and not p.corrective for p in result["remediations"])
-    assert result["scope"]["summary"]["not_examined"] == 3 and result["db_scan_id"] is None
-    from api.schemas import serialize_result
-    assert serialize_result(result)["risks"][0]["budget_stopped"] is True
+def _run(pipeline, **kw):
+    return pipeline.run_fmea("def f():\n    pass\n", persist=False, force_rerun=True,
+                             scope={"manifest": [], "summary": {"examined": 1, "not_examined": 3}}, **kw)
+
+
+STOPS = ["surveyor", "saboteur", "controls", "root_cause", "actuary", "sre", "validator", "llm_judge", "eval"]
+
+
+@pytest.mark.parametrize("stage", STOPS)
+def test_a_scan_stopped_at_every_stage_returns_exactly_what_was_produced_before_it(monkeypatch, stage):
+    from core.partial_result import STAGES
+    pipeline = _fake_agents(monkeypatch)
+    full = _run(pipeline)
+    announced = []
+    def on_progress(name):
+        announced.append(name)
+        if name == stage:
+            raise budget.BudgetReached("The spend limit of $5.00 was reached.")
+    if stage == "llm_judge":                              # not announced as an event: stop in the judge itself
+        monkeypatch.setattr(pipeline, "run_llm_judge", lambda *a, **k: (_ for _ in ()).throw(budget.BudgetReached("limit")))
+        on_progress = None
+    result = _run(pipeline, on_progress=on_progress)
+    done = STAGES.index(stage)
+    assert result["budget_reached"] is True and result["stages_not_run"] == STAGES[done:]
+    assert result["db_scan_id"] is None
+    # findings exist once the saboteur has finished; per-finding results once their stage has finished
+    assert [f.failure_mode for f in result["failures"]] == ([f.failure_mode for f in full["failures"]] if done > STAGES.index("saboteur") else [])
+    names = result["failures"]
+    have = lambda last: done > STAGES.index(last)        # noqa: E731
+    real_controls = [c.control_maturity for c in result["controls"]] == ["Low"] * len(names) if names else True
+    assert real_controls == (have("controls") or not names)
+    assert [r.rpn for r in result["risks"]] == ([r.rpn for r in full["risks"]] if have("actuary") else [0] * len(names))
+    assert [r.budget_stopped for r in result["risks"]] == [not have("actuary")] * len(names)
+    assert [p.fixes for p in result["remediations"]] == ([p.fixes for p in full["remediations"]] if have("sre") else [[]] * len(names))
+    assert [v.verdict for v in result["validations"]] == ([v.verdict for v in full["validations"]] if have("validator") else [""] * len(names))
+    assert (result["judge_verdicts"] == full["judge_verdicts"]) if stage == "eval" else (result["judge_verdicts"] == [])
 
 
 def test_a_scan_stopped_before_any_finding_is_a_result_not_an_error(monkeypatch):
-    result = _scan_that_stops_in(monkeypatch, "saboteur")
+    pipeline = _fake_agents(monkeypatch)
+    monkeypatch.setattr(pipeline, "run_saboteur", lambda *a, **k: (_ for _ in ()).throw(budget.BudgetReached("limit")))
+    result = _run(pipeline)
     assert result["budget_reached"] and result["failures"] == [] and result["stages_not_run"][0] == "saboteur"
+    from api.schemas import serialize_result
+    assert serialize_result(result)["budget_reached"] is True
 
 
 def test_the_pull_request_check_still_sees_the_budget_exception(monkeypatch):
+    pipeline = _fake_agents(monkeypatch)
+    monkeypatch.setattr(pipeline, "run_saboteur", lambda *a, **k: (_ for _ in ()).throw(budget.BudgetReached("limit")))
     with pytest.raises(budget.BudgetReached):
-        _scan_that_stops_in(monkeypatch, "saboteur", keep_partial=False)
+        _run(pipeline, keep_partial=False)
 
 
 def test_the_daily_project_ceiling_refuses_a_new_scan_with_a_plain_message(monkeypatch):
@@ -250,3 +289,49 @@ def test_scan_spend_is_added_to_the_day_and_capped_at_what_is_left(monkeypatch):
         return budget._tracker.get().limit_usd
     assert budget.run_scan(None, ws, spend) == 3.0       # 10 - 7 left today, below the 5.00 scan ceiling
     assert seen["spent"] > 0 and abs(spend_log.spend_today(wid) - (7.0 + seen["spent"])) < 1e-9
+
+
+def test_a_scan_stopped_while_saving_to_the_registry_lists_only_the_last_stages(monkeypatch, tmp_path):
+    from core.partial_result import STAGES
+    from core.workspace import WorkspaceContext
+    pipeline = _fake_agents(monkeypatch)
+    monkeypatch.setattr(pipeline, "update_from_run", lambda *a, **k: None) if hasattr(pipeline, "update_from_run") else None
+    monkeypatch.setattr("memory.workspace_store.update_from_run", lambda *a, **k: None)
+    ws = WorkspaceContext(customer="Acme", project="Pay", function="f", business_tier="t", user_type="u", business_context="",
+                          customer_learning=False)
+    def on_progress(name):
+        if name == "registry":
+            raise budget.BudgetReached("limit")
+    result = pipeline.run_fmea("def f():\n    pass\n", workspace=ws, force_rerun=True, on_progress=on_progress)
+    assert result["stages_not_run"] == STAGES[STAGES.index("registry"):] == ["registry", "eval"]
+    assert [f.failure_mode for f in result["failures"]] == ["First", "Second"] and result["db_scan_id"] is None
+    assert [p.fixes for p in result["remediations"]] == [["fix it"]] * 2 and len(result["judge_verdicts"]) > 0
+
+
+def test_a_pull_request_check_refused_by_the_daily_ceiling_is_neutral_and_spends_nothing(ph, monkeypatch):
+    from test_finding_lifecycle import failure
+    from core import pr_check
+    ws = ph.baseline([failure("Existing finding")])
+    settings.set_setting("spend_ceiling_day_usd", 25.0)
+    spend_log.add_spend(ws, 30.0)
+    monkeypatch.setattr(pr_check, "run_fmea", lambda *a, **k: pytest.fail("the model must not be called"))
+    out = ph.check([failure("New finding")])
+    assert out["verdict"] == "neutral" and out["daily_limit_reached"] is True and out["new"] == []
+    assert "daily spend limit" in out["summary"] and "No verdict" in out["summary"] and "Try again tomorrow" in out["comment_markdown"]
+
+
+def test_a_pull_request_checks_spend_is_added_to_the_day_and_capped_at_what_is_left(ph, monkeypatch):
+    from test_finding_lifecycle import failure
+    from core import pr_check
+    ws = ph.baseline([failure("Existing finding")])
+    settings.set_setting("spend_ceiling_day_usd", 10.0)
+    spend_log.add_spend(ws, 9.9)
+    real, seen = pr_check.run_fmea, {}
+    def spending(*a, **k):
+        seen["limit"] = budget._tracker.get().limit_usd
+        budget.record("gpt-5.1", 40_000, 0)             # about USD 0.05 to 0.08
+        return real(*a, **k)
+    monkeypatch.setattr(pr_check, "run_fmea", spending)
+    out = ph.check([failure("New finding")])
+    assert abs(seen["limit"] - 0.1) < 1e-9 and out["cost_usd"] > 0
+    assert abs(spend_log.spend_today(ws) - (9.9 + out["cost_usd"])) < 1e-3

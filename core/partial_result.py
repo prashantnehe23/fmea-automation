@@ -14,27 +14,36 @@ from core.llm import get_call_count, get_model_name, get_salvage_count
 from core.models import ControlAssessment, FailureMode, RemediationPlan, RiskScore, RootCause, ScenarioLinkageReport, SystemContext, ValidationResult
 from core.providers import provider_for_model
 
-STAGES = ["paths", "surveyor", "saboteur", "controls", "root_cause", "actuary", "sre", "validator", "llm_judge"]
+# The pipeline's stages in order: the one list used by the pipeline's progress announcements and by `stages_not_run`.
+STAGES = ["paths", "surveyor", "saboteur", "controls", "root_cause", "actuary", "sre", "validator", "llm_judge", "registry", "eval"]
+_FINDING_LISTS = ("failures", "controls", "risks", "root_causes", "remediations", "validations")
 
 
-def stages_not_run(stopped_in: str) -> list[str]:
-    """The stage the ceiling stopped, and every stage after it ('' = stopped before any stage announced itself)."""
-    return STAGES[STAGES.index(stopped_in):] if stopped_in in STAGES else list(STAGES[1:])
+class ScanProgress:
+    """What a scan has produced so far. The pipeline calls `enter` as each stage starts (this also sends the progress
+    event) and `record` when a stage's output is final, so a spend stop knows exactly which stages finished."""
+
+    def __init__(self, on_progress=None) -> None:
+        self._on_progress = on_progress
+        self.stage = ""
+        self.state: dict = {}
+
+    def enter(self, stage: str, announce: bool = True) -> None:
+        assert stage in STAGES, stage
+        self.stage = stage
+        if announce and self._on_progress:
+            self._on_progress(stage)
+
+    def record(self, **state) -> None:
+        self.state.update({k: list(v) if k in _FINDING_LISTS or k == "judge_verdicts" else v for k, v in state.items()})
+
+    def stages_not_run(self) -> list[str]:
+        """The stage the ceiling stopped, and every stage after it ('' = stopped before the first stage began)."""
+        return STAGES[STAGES.index(self.stage):] if self.stage else STAGES[1:]
 
 
-def _locals_of(exc: BaseException, function_name: str) -> dict:
-    """The pipeline's own variables at the moment it stopped: what had been found by then."""
-    tb = exc.__traceback__
-    found: dict = {}
-    while tb is not None:
-        if tb.tb_frame.f_code.co_name == function_name:
-            found = tb.tb_frame.f_locals
-        tb = tb.tb_next
-    return found
-
-
-def build(exc: BaseException, stopped_in: str, code: str, scope: dict | None, workspace) -> dict:
-    local = _locals_of(exc, "_run_fmea")
+def build(exc: BaseException, progress: ScanProgress, code: str, scope: dict | None, workspace) -> dict:
+    local = progress.state
     failures: list[FailureMode] = list(local.get("failures") or [])
     n = len(failures)
 
@@ -63,12 +72,12 @@ def build(exc: BaseException, stopped_in: str, code: str, scope: dict | None, wo
     return {
         "context": context, "failures": failures, "controls": controls, "risks": risks, "root_causes": root_causes,
         "imported": {"added": 0, "merged": 0}, "remediations": remediations, "scenario_linkage": linkage,
-        "validations": validations, "evaluation": evaluation, "judge_verdicts": [], "drift_alerts": [],
+        "validations": validations, "evaluation": evaluation, "judge_verdicts": local.get("judge_verdicts") or [], "drift_alerts": [],
         "workspace": workspace, "workspace_id": local.get("workspace_id"), "db_scan_id": None, "fingerprint": "",
         "from_cache": False, "registry_locked": False, "new_scenarios": [], "lifecycle_changes": {}, "fix_candidates": [],
-        "scope": scope, "batches": len(local.get("parts") or [code]), "discovery": local.get("discovery_report") or {"mode": "scenarios"},
+        "scope": scope, "batches": local.get("parts") or 1, "discovery": local.get("discovery") or {"mode": "scenarios"},
         "crypto_inventory": crypto_scan.scan_for_pipeline(code, scope, None, False),
         "model_replies_cut": get_salvage_count(), "model": get_model_name(), "provider": provider_for_model(get_model_name()),
         "remediation_limit": {"limit": 0, "skipped": []},
-        "budget_reached": True, "budget_message": str(exc), "stages_not_run": stages_not_run(stopped_in),
+        "budget_reached": True, "budget_message": str(exc), "stages_not_run": progress.stages_not_run(),
     }

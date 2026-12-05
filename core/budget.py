@@ -103,6 +103,17 @@ class DailyLimitReached(BudgetReached):
     """The project has used its spend for today; a new scan is refused before anything is spent."""
 
 
+def day_allowance(workspace_id: int) -> float:
+    """What the project may still spend today; raises DailyLimitReached when nothing is left."""
+    from core.settings import get_setting
+    from memory import spend_log
+    day_limit, spent = float(get_setting("spend_ceiling_day_usd")), spend_log.spend_today(workspace_id)
+    if spent >= day_limit:
+        raise DailyLimitReached(f"This project has used its daily spend limit (${day_limit:.2f}; ${spent:.2f} spent today). "
+                                "Try again tomorrow, or ask an administrator to raise the limit in Settings.")
+    return day_limit - spent
+
+
 def run_scan(requested: float | None, project, fn, *args, **kwargs):
     """Run a scan under its ceiling and the project's daily ceiling: refuse it when today's spend is used up, cap it at
     what is left of the day, and add what it spent to the day's total."""
@@ -110,12 +121,8 @@ def run_scan(requested: float | None, project, fn, *args, **kwargs):
     from memory import spend_log
     workspace_id = db.upsert_workspace(project) if project is not None else None
     if workspace_id is not None:
-        from core.settings import get_setting
-        day_limit, spent = float(get_setting("spend_ceiling_day_usd")), spend_log.spend_today(workspace_id)
-        if spent >= day_limit:
-            raise DailyLimitReached(f"This project has used its daily spend limit (${day_limit:.2f}; ${spent:.2f} spent today). "
-                                    "Try again tomorrow, or ask an administrator to raise the limit in Settings.")
-        requested = min(requested, day_limit - spent) if requested else day_limit - spent
+        left = day_allowance(workspace_id)
+        requested = min(requested, left) if requested else left
     with ceiling("scan", requested) as tracker:
         before = tracker.spent_usd
         try:

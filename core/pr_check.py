@@ -22,6 +22,7 @@ from core.github_fetcher import RepoAccessError, fetch_contents, fetch_pr_change
 from core.scan_scope import MAX_BYTES, build_scan_input, plan_batches, summarise_manifest
 from core.untrusted import sanitize_text
 from core.workspace import WorkspaceContext
+from memory import spend_log
 from workflows.fmea_pipeline import run_fmea
 
 _LOCATION = re.compile(r"([\w./\\-]+\.\w{1,8}):(\d+)")
@@ -156,6 +157,14 @@ def run_pr_check(owner: str, repo: str, head_sha: str, pr_number: int | None = N
         out = _result("pass", message, budget_usd=limit, notices=[message])
         out["comment_markdown"] = _comment(out)
         return out
+    if project["workspace_id"]:                  # B-063: the project's daily spend ceiling covers checks too
+        try:
+            limit = min(limit, budget.day_allowance(project["workspace_id"]))
+        except budget.DailyLimitReached as exc:
+            out = _result("neutral", f"{exc} No verdict on this pull request's code.", budget_usd=limit, daily_limit_reached=True,
+                          notices=[str(exc)])
+            out["comment_markdown"] = _comment(out)
+            return out
     states = {r["finding_id"]: r.get("state", "confirmed") for r in baseline}          # by finding id (B-089)
     snapshot = db.get_latest_snapshot(project["workspace_id"])
     known = ((snapshot or {}).get("findings") or {}).get("failures") or []
@@ -205,6 +214,9 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
             result = None
         except ProviderBlocked as exc:
             raise PrCheckError(blocked_message(exc, "check"), 502) from None
+        finally:
+            if project["workspace_id"]:
+                spend_log.add_spend(project["workspace_id"], tracker.spent_usd)     # B-063
     out = _result("pass", "", budget_usd=limit, cost_usd=round(tracker.spent_usd, 4), budget_reached=tracker.reached,
                   examined=scope["summary"]["examined"], not_examined=scope["summary"]["not_examined"])
     if skipped:
