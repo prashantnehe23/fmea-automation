@@ -12,6 +12,7 @@ meaningless. Scoring is separate (benchmarks/report.py) and re-runs offline on s
 
 from __future__ import annotations
 
+import os
 import argparse
 import json
 import subprocess
@@ -80,6 +81,9 @@ def isolated_environment(tmp: Path, model: str, reasoning: str, api_keys: dict[s
             stack.enter_context(mock.patch.object(target, name, value))
         settings.set_setting("active_model", model)
         settings.set_setting("reasoning_level", reasoning)
+        if not os.environ.get("FMEA_SECRET_KEY", "").strip():          # B-090: even the temporary settings hold keys only encrypted
+            from cryptography.fernet import Fernet
+            stack.enter_context(mock.patch.dict(os.environ, {"FMEA_SECRET_KEY": Fernet.generate_key().decode()}))
         for provider, key in api_keys.items():
             providers.set_api_key(provider, key)
         llm._clients.clear()

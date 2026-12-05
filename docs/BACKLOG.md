@@ -588,10 +588,12 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Scope:** no key or token is stored in plain text. Without a secret key, either refuse to store one with a plain message, or generate a key into the data directory with owner-only permissions (decide in design and report the choice). Existing plain-text keys are encrypted on first start with a key, or reported by health. Update `docs/CUSTOMER-DATA-FLOW.md` and `docs/THREAT-MODEL.md`.
 
 **Acceptance criteria:**
-- [ ] With no `FMEA_SECRET_KEY`, saving a provider key or repository token never writes it to disk in plain text (test)
-- [ ] An install with existing plain-text keys either migrates them encrypted or reports them in `/api/health`, and the user is told what to do (test)
-- [ ] The customer statement's "no key written in plain text" claim holds without conditions; its test is updated (test)
-- [ ] Report in `docs/harness/B-090/`
+- [x] With no `FMEA_SECRET_KEY`, saving a provider key or repository token never writes it to disk in plain text (test) — `tests/test_b090_no_plaintext_keys.py::test_without_a_secret_key_a_provider_key_is_refused_and_nothing_is_written`, `::test_without_a_secret_key_a_repository_token_is_refused_and_nothing_is_written`, `::test_the_routes_refuse_with_a_message_that_says_what_to_do`
+- [x] An install with existing plain-text keys either migrates them encrypted or reports them in `/api/health`, and the user is told what to do (test) — `::test_existing_plaintext_keys_are_reported_by_health_with_what_to_do`, `::test_existing_plaintext_keys_are_migrated_encrypted_when_a_secret_key_is_set`
+- [x] The customer statement's "no key written in plain text" claim holds without conditions; its test is updated (test) — C4 and C5 in `docs/CUSTOMER-DATA-FLOW.md` now cite the refusal tests; `tests/test_b065_threat_model.py` checks the citations
+- [x] Report in `docs/harness/B-090/`
+
+**Decision (design, 2026-12-05):** refuse rather than generate a key file. A generated key stored in the data directory next to the encrypted data protects almost nothing against anyone who can read that directory, adds a key-management surface, and hides the operator's responsibility; a refusal with a plain message is simple and honest. A key given as an environment variable still works without a secret key.
 
 ### B-091 · Scanned Code in Prompts Inside an Untrusted-Data Block `[ ]` APPROVED 2026-12-05 — P1 — *from the B-065 threat model, gap G-1*
 
