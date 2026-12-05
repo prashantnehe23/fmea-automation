@@ -1,6 +1,7 @@
 # FMEA Platform — Product Backlog
 
 > Last updated: 2026-11-23 (system design review `docs/SYSTEM-DESIGN-REVIEW-2026-11.md`: B-058..B-069 approved in the suggested order); 2026-11-21 (re-prioritised for go-to-market from `docs/DISCOVERY-2026-11.md`; added B-042..B-051)  
+> 2026-12-05 (proposed B-079..B-088 as PROPOSED pending engineer review; ADR-037..040 drafted, revised 2026-12-05 with the ontology foundation; see the "Proposed 2026-12-05" section at the end)  
 > Single source of truth — `docs/BACKLOG.md`  
 > Status: `[x]` Done · `[~]` In progress · `[ ]` Not started · Priorities: P0 must-have, P1 next, P2 later, P3 strategic
 
@@ -79,6 +80,25 @@ From `docs/SYSTEM-DESIGN-REVIEW-2026-11.md` (gaps G1-G12, evidence and reasons t
 B-060 also takes the atomic end-of-scan commit (added 2026-12-02, see its scope). Suggested order for the reliability and speed items: B-073, B-070, B-074, B-060, B-075, B-071, then B-076; B-072 feeds B-067; B-077 and B-078 after the P1 items. The engineer sets the final order.
 
 B-061 comes before B-016, B-049 and B-011, because those publish finding references to external systems.
+
+### Proposed 2026-12-05 — *pending engineer review; not approved*
+
+Suggested order for B-079..B-088 (details in the "Proposed 2026-12-05" section at the end and in `docs/PLAN-2026-12-05-ontology-chains-crypto-live-tier.md`). All start after the approved list above (B-059, B-060, B-062, B-064, B-065 stay ahead) and after B-061 lands; none blocks the pilot. Every item is *ADR first* (ADR-037..040, Draft).
+
+| Order | Item | Title | Priority | ADR first | Depends on |
+|---|---|---|---|---|---|
+| 1 | B-087 | FMEA ontology as code + triple/Turtle export of the registry | P1 | **yes** (ADR-040) | B-061, B-058 |
+| 2 | B-088 | Identity and catalog layer: gated URIs + customer asset inventory import | P1 | **yes** (ADR-040) | B-087, B-061 |
+| 3 | B-079 | Exploit-chain composition across findings (linker) + real-repo eval fixtures | P1 | **yes** (ADR-037) | B-087, B-046 |
+| 4 | B-080 | Crypto inventory and PQC readiness scan phase | P1 | **yes** (ADR-038) | B-087 |
+| 5 | B-081 | Live tier foundation: telemetry ingest + OCSF + ontology mapping | P2 | **yes** (ADR-039) | B-087 |
+| 6 | B-082 | Detection packs emitted per scan | P2 | ADR-037 | B-079, B-081 |
+| 7 | B-083 | Correlation engine via gated URIs | P2 | ADR-039 | B-081, B-082, B-087, B-088 |
+| 8 | B-085 | Response: playbooks, tickets, containment with approval gates | P2 | ADR-039 | B-083 |
+| 9 | B-086 | Feedback loop: incidents and human reasoning to evals | P2 | ADR-039 | B-083, B-085, B-068 |
+| 10 | B-084 | Predictor: baselines + intel-driven occurrence recalibration | P3 | ADR-039 | B-083 |
+
+B-080 depends only on B-087, so it could move ahead of B-088 and B-079 (B-079 also waits on B-046) if PQC/CBOM procurement questions are more urgent. The engineer sets the final order.
 
 ### Paused — resume after the P1 list (moved to P2)
 
@@ -1862,3 +1882,135 @@ This is different from the existing scenario registry (which deduplicates within
 - B-020 is advisory only: no agent prompt or rule is ever auto-modified.
 - Verification in the discovery engine is static reasoning with checked evidence; running exploits in a sandbox is out of scope for the first release.
 - The default scan depth is Standard; Deep is opt-in under a cost estimate and a hard USD budget; Quick keeps today's single pass.
+
+---
+
+## Proposed 2026-12-05 — pending engineer review (B-079..B-088; ADR-037..040 drafted; supersedes the 2026-12-04 draft)
+
+Four clusters. Cluster D is new: the ontology and identity foundation from the 2026-12-05 review of ontology-driven knowledge graphs (Netflix scale approach), which clusters A and C now depend on. All items are product-general; the widely-used OSS project scanned during development appears only as a reference fixture.
+
+### B-087 · FMEA ontology as code + triple/Turtle export of the registry `[ ]` PROPOSED — P1, ADR first (ADR-040)
+
+**Why:** the scan-time world (components, findings, chains) and the planned live tier (events, cases, incidents) do not share a schema or entity identity; B-083's event-to-code join would recreate the "same thing called application, service or cluster" problem. An ontology as code (versioned, PR-reviewed, validated by tests) is the shared, machine-readable agreement; triple/Turtle exports make results deterministic and diffable.
+
+**Scope:** per ADR-040: `docs/ontology/` with the `fmea:` vocabulary (types Project, Workspace, Component, CodeLocation, TrustBoundary, DataStore, Secret, Finding, Chain, Detection, TelemetryEvent, Incident, Remediation, Evidence; predicates with controlled vocabularies including the ADR-037 preconditions/effects and the ADR-016 root-cause domains); concepts (TBox) vs instances (ABox) separation; validation constraints as tests in CI; triple + Turtle + JSON-LD export of findings, chains and scans; documented mappings to SARIF (ADR-028), CBOM (B-080), OCSF (B-081).
+
+**Acceptance criteria:**
+- [ ] ADR-040 accepted before implementation
+- [ ] Ontology versioned as code; changes only via PR with validation tests green (B-058 CI)
+- [ ] Registry export: every finding/chain exports as triples + Turtle; identical rescans produce byte-identical Turtle (determinism test)
+- [ ] Adding a root-cause domain (ADR-016) changes no instance records (test)
+- [ ] Validation rejects a triple violating the type system (negative test)
+- [ ] Report in `docs/harness/B-087/`
+
+### B-088 · Identity and catalog layer: gated URIs + customer asset inventory import `[ ]` PROPOSED — P1, ADR first (ADR-040) — prerequisite for B-083
+
+**Why:** identity first. Code is ground truth for what code does (ADR-006), but the estate (cloud resources, SaaS, IAM, non-repo services) exists only in the customer's catalog; without it, entity resolution between our graph and runtime events is fuzzy and unvalidated strings pollute the graph.
+
+**Scope:** per ADR-040: stable gated URIs for all entities (finding ids from B-061, component map from ADR-006/025, project registry); customer asset inventory import (CMDB/CSV/JSON) as an ordered, best-effort enricher; catalog gating before any entity is created; entity-resolution service resolve(event or code location) to URI, used by B-083; node degree caps; conflicts logged for human resolution.
+
+**Acceptance criteria:**
+- [ ] Every entity carries a type and a catalog-gated URI (test)
+- [ ] At least two fixture inventory formats ingested; unmapped entries rejected and logged, never created as entities (test)
+- [ ] resolve() maps a fixture runtime event to the correct code-location URI (test) — the B-083 prerequisite
+- [ ] Degree cap: a ubiquitous component (auth middleware fixture) does not dominate the graph (test)
+- [ ] Report in `docs/harness/B-088/`
+
+### B-079 · Exploit-chain composition across findings (linker) + real-repo eval fixtures `[ ]` PROPOSED — P1, ADR first (ADR-037, revised 2026-12-05; depends on B-087)
+
+**Why:** findings are scored and registered independently (ADR-015/019/020), so per-finding RPN cannot express chains. The reference-fixture scan showed two failure modes composing into a higher-impact chain (a CI release-path compromise laundered into a signed, transparency-logged release) and one root cause reported twice under different framings. The general lesson: findings need structured preconditions/effects, and composition needs eval fixtures from real code.
+
+**Scope:** per ADR-037 (revised): linker agent emitting only ontology-validated triples (ADR-040), with confidence + per-edge file:line evidence on every edge, degree caps, path cap 4, path_verifier rejecting unevidenced edges, chain scoring, cut-point ranking into the remediator, Turtle export of chains; eval fixtures: at least three public repos at commits with published advisories (aligns with B-046); add Go to the tree-sitter index (extends ADR-025).
+
+**Acceptance criteria:**
+- [ ] ADR-037 (revised) and ADR-040 accepted before implementation
+- [ ] Every edge/chain is a validated triple with confidence and file:line evidence stored (test)
+- [ ] LLM output violating the schema is rejected and retried, never stored (negative test)
+- [ ] Turtle export of chains is byte-stable across identical rescans (test)
+- [ ] Each fixture repo reproduces its advisory-labelled findings with correct file:line evidence (tests)
+- [ ] Linker composes at least one multi-finding chain per fixture and rejects a planted impossible edge (negative control)
+- [ ] Chain scoring and cut-point ranking per ADR-037; remediator orders fixes by chain weight; before/after in in-memory rescan
+- [ ] Eval suite (ADR-032) passes with the fixtures included; report in `docs/harness/B-079/`
+
+### B-080 · Crypto inventory and PQC readiness scan phase (crypto_scanner) `[ ]` PROPOSED — P1, ADR first (ADR-038, revised 2026-12-05; depends on B-087)
+
+**Why:** the product has no cryptographic visibility: scans find failure modes in code and CI, but not which algorithms are used where or whether they are quantum-ready. FIPS 203/204/205 are finalized, RFC 9180 standardizes hybrid KEM, NIST IR 8547 / CNSA 2.0 set transition expectations; buyers increasingly require a CBOM and quantum-readiness posture per project and per portfolio.
+
+**Scope:** per ADR-038 (revised): `crypto_scanner` phase for any scanned repo (deterministic pass over the code index + dependency manifests vs OSV/GHSA and `govulncheck`; LLM for context only, constrained to validated triples); CryptoInventory as ontology instances; rescan drift alerts; the standards table as versioned ontology TBox data; CBOM export per scan/release mapped to the ontology; agility policy per project (`allowed_algorithms`, `require_pq_for_new_data`); remediator test stubs (ACVP KATs, interop, downgrade rejection, fuzz); PR-check gate on deprecated primitives.
+
+**Acceptance criteria:**
+- [ ] ADR-038 (revised) and ADR-040 accepted before implementation
+- [ ] Inventory correctness on at least two fixture repos with known crypto usage, with file:line (tests)
+- [ ] Rescan after a simulated algorithm change raises a drift finding (test)
+- [ ] Standards table is versioned ontology data (FIPS 203/204/205, RFC 9180, NIST IR 8547, CNSA 2.0) and cited by findings
+- [ ] CBOM export per scan (JSON) and per release, mapped to `fmea:` crypto types
+- [ ] Remediator emits KAT/interop/downgrade/fuzz stubs for a PQC migration finding (test)
+- [ ] PR check fails on a new use of a deprecated primitive (MD5/SHA-1, RSA for new encryption) (test)
+- [ ] Report in `docs/harness/B-080/`
+
+### B-081 · Live tier foundation: telemetry ingest + OCSF normalizer + ontology mapping `[ ]` PROPOSED — P2, ADR first (ADR-039, revised 2026-12-05; depends on B-087)
+
+**Why:** the product is scan-time only. Continuous monitoring of a customer's live estate needs a telemetry plane that does not try to out-sensor EDR/SIEM: ingest via existing sensors' APIs/exports and normalize to OCSF, then map to `fmea:TelemetryEvent` triples so one correlation engine sees one schema, for any customer estate.
+
+**Scope:** collectors/webhooks per source, credentials scoped per ADR-027; OCSF normalization in the pipeline; mapping to ontology TelemetryEvent; retention and PII redaction extending `FMEA_SOURCE_RETENTION_DAYS` semantics; residency per ADR-026.
+
+**Acceptance criteria:**
+- [ ] ADR-039 (revised) and ADR-040 accepted before implementation
+- [ ] At least three source types ingested with fixtures and tests
+- [ ] Events stored OCSF-normalized and emitted as validated TelemetryEvent triples; PII redaction verified (test)
+- [ ] Retention and residency enforced (config + tests)
+
+### B-082 · Detection packs emitted per scan, for any repo `[ ]` PROPOSED — P2 — depends on B-079 (ADR-037)
+
+**Why:** findings and chains are inert after scoring. Compiling each scan into parameterized detections (Sigma rules + SIEM query templates referencing that repo's own workflows, artifact names, entry points, exec'd binary names, pinned tags) plus watchlists (upstream action-tag moves, OSV advisories on its dependencies, CBOM algorithms, release/attestation events, transparency-log monitors) makes the static map executable at runtime.
+
+**Scope:** detection-pack generator after the linker; detections stored as `fmea:Detection` entities; Sigma export + per-SIEM query templates; watchlist service; dual execution mode (export to the customer's SIEM, or evaluate on the ingested stream).
+
+**Acceptance criteria:**
+- [ ] A fixture repo yields a detection pack: one Sigma rule per chain, parameterized with its own identifiers, stored as Detection triples (tests)
+- [ ] Tag watch alerts when a referenced upstream action tag moves (fixture test)
+- [ ] Sigma export validates (generic format test); SIEM templates render
+
+### B-083 · Correlation engine: join runtime events to the code graph via gated URIs `[ ]` PROPOSED — P2 — depends on B-081, B-082, B-087, B-088
+
+**Why:** code-aware correlation is the differentiator: an event joined to a code location by catalog-gated URI (not fuzzy name matching) is classified as a known failure mode (chain preconditions matched) or an anomaly, and the case carries why (quoted missing check, file:line), impact (blast radius, tier per ADR-017/020) and a confidence value. Generic SIEM correlation cannot do this because it has no code graph and no shared identity.
+
+**Scope:** event-to-code-location join via the ADR-006 graph and the B-088 resolver; classification against chain preconditions (ADR-037); case creation as `fmea:Incident` triples with dedup vs the registry; portfolio-level cross-project correlation (same actor/IOC across projects).
+
+**Acceptance criteria:**
+- [ ] A fixture event maps via gated URI to the correct code location and chain (test)
+- [ ] Case shows why (broken check + quote), impact (assets, tier, data classes) and confidence (test + browser check)
+- [ ] Unmapped anomalies surface as new hunt goals for the discovery agents (test)
+
+### B-084 · Predictor: baselines + intel-driven occurrence recalibration `[ ]` PROPOSED — P3 — depends on B-083
+
+**Why:** prediction without heavy ML first: anomaly baselines per asset/user/job, ATT&CK technique mapping on findings, and intel feeds (CISA KEV, OSV/GHSA, tag watch, log monitors) raising the Occurrence of matching findings, emitted as triples with audit trail, with the ADR-020 floors unchallenged.
+
+**Scope:** statistical baselines; ATT&CK mapping on findings; intel ingest recalibrating Occurrence with reason stored; heavy ML deferred until the loop proves itself.
+
+**Acceptance criteria:**
+- [ ] A KEV listing for a scanned repo's dependency raises the matching finding's Occurrence on the next evaluation, reason stored as a triple (test)
+- [ ] Out-of-baseline events are flagged with contributing signals stored (test)
+
+### B-085 · Response: playbooks, tickets, containment with approval gates `[ ]` PROPOSED — P2 — depends on B-083
+
+**Why:** response closes the loop. Playbooks are templated by finding class (supply-chain, secrets, injection, crypto-downgrade, signing-ceremony) with repo-specifics from the scan; destructive steps (disable workflow, revoke token, isolate host, quarantine artifact) require human approval and are audited. Chains remain analysis artifacts, never execution instructions (ADR-024).
+
+**Scope:** ticket creation (Jira/Linear) with evidence and file:line; webhook to existing SOAR or a built-in minimal responder; containment via SCM/cloud IAM/EDR APIs; approval workflow and audit trail per ADR-027; cases stored as Incident triples.
+
+**Acceptance criteria:**
+- [ ] A chain-matched case auto-creates a ticket with evidence, impact, confidence and playbook (test)
+- [ ] Containment without approval is refused and logged (test)
+- [ ] Approved containment calls the target API (fake server test)
+
+### B-086 · Feedback loop: incidents and human reasoning to evals; remediation verified by rescan `[ ]` PROPOSED — P2 — depends on B-083, B-085, B-068
+
+**Why:** every incident is a held-out eval case (ADR-032), and the reasoning behind it (why this fix, which hypotheses were ruled out) is the most valuable knowledge we do not store today. Remediation is verified by rescan, not assertion: the closed loop that separates this product from point-in-time scanners and alert-only SIEM/SOAR.
+
+**Scope:** incident records as `fmea:Incident` triples linked to finding/chain ids, including human reasoning triples (fix chosen, alternatives ruled out, approver) and outcome events (B-068); occurrence/realism recalibration; new hunt goals for unmapped anomalies; "fixed" only after a passing rescan shows the chain broken; all in the audit trail.
+
+**Acceptance criteria:**
+- [ ] Incident attached to a chain recalibrates its Occurrence with reason stored as a triple (test)
+- [ ] A remediated finding blips to verified only on a passing rescan (test)
+- [ ] An incident stores the human reasoning (fix chosen, ruled-out hypotheses) and it is retrievable in the case view (test + browser check)
+- [ ] An unmapped incident creates a discovery hunt goal and appears in evals (test)

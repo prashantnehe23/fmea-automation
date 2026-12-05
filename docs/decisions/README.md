@@ -49,3 +49,7 @@ is reversed, a new ADR supersedes it rather than editing the old one.
 | [ADR-034](ADR-034-selection-and-navigation-state.md) | Where You Are: Selection, Scope and the Project Switcher | Accepted | 2026-11-23 |
 | [ADR-035](ADR-035-continuous-integration.md) | Continuous Integration, Pinned Dependencies, Container Smoke Test, Dependency Audit | Accepted | 2026-11-23 |
 | [ADR-036](ADR-036-model-call-record-and-replay.md) | Model-Call Record and Replay for Development and Non-Functional Tests | Accepted | 2026-12-04 |
+| [ADR-037](ADR-037-exploit-chain-composition.md) | Exploit-Chain Composition Across Findings (linker agent) | Draft | 2026-12-05 |
+| [ADR-038](ADR-038-crypto-inventory-pqc-scan.md) | Crypto Inventory and PQC Readiness Scan Phase (crypto_scanner) | Draft | 2026-12-05 |
+| [ADR-039](ADR-039-live-tier-runtime-correlation.md) | Live Tier: Code-Graph-Joined Runtime Correlation, Prediction and Response | Draft | 2026-12-05 |
+| [ADR-040](ADR-040-fmea-ontology-as-code.md) | The FMEA Ontology as Code (shared schema, gated identity, layered sources of truth) | Draft | 2026-12-05 |
