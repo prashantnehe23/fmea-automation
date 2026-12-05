@@ -297,8 +297,8 @@
 
   <div class="strip" aria-hidden="true">
     <div class="marq">
-      <span><b>application code</b> · Python · Java · C# · TypeScript</span><span><b>infrastructure</b> · Dockerfile · Terraform · Kubernetes</span><span><b>pipelines</b> · GitHub Actions</span><span><b>templates</b> · HTML · Vue · Jinja</span><span><b>secrets</b> redacted before any model sees them</span><span><b>scores</b> locked · adjusted only with a reason</span>
-      <span><b>application code</b> · Python · Java · C# · TypeScript</span><span><b>infrastructure</b> · Dockerfile · Terraform · Kubernetes</span><span><b>pipelines</b> · GitHub Actions</span><span><b>templates</b> · HTML · Vue · Jinja</span><span><b>secrets</b> redacted before any model sees them</span><span><b>scores</b> locked · adjusted only with a reason</span>
+      <span><b>application code</b> · Python · Java · C# · TypeScript</span><span><b>infrastructure</b> · Dockerfile · Terraform · Kubernetes</span><span><b>pipelines</b> · GitHub Actions</span><span><b>templates</b> · HTML · Vue · Jinja</span><span><b>recognised secrets</b> redacted before any model sees them</span><span><b>scores</b> locked · adjusted only with a reason</span>
+      <span><b>application code</b> · Python · Java · C# · TypeScript</span><span><b>infrastructure</b> · Dockerfile · Terraform · Kubernetes</span><span><b>pipelines</b> · GitHub Actions</span><span><b>templates</b> · HTML · Vue · Jinja</span><span><b>recognised secrets</b> redacted before any model sees them</span><span><b>scores</b> locked · adjusted only with a reason</span>
     </div>
   </div>
 </div>
@@ -370,7 +370,7 @@
       <div class="card rv"><div class="ico c"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></div><h3>It says what it did not look at</h3><p>Every scan lists what was examined and what was not, with the reason. No tool can prove code is safe; this one is explicit about its limits.</p></div>
       <div class="card rv" style="--d:.08s"><div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6l8-3z"/></svg></div><h3>Catastrophic stays visible</h3><p>Lowering the severity of a catastrophic scenario needs a written justification and is flagged in the audit trail.</p></div>
       <div class="card rv" style="--d:.16s"><div class="ico c"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg></div><h3>Your environment, your model key</h3><p>Runs where you run it and calls the model provider you choose, including a European one. Recognised secrets are redacted before any text is sent.</p></div>
-      <div class="card rv" style="--d:.24s"><div class="ico"><svg viewBox="0 0 24 24"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/></svg></div><h3>Your code is treated as untrusted</h3><p>Instructions hidden in code or documentation are handled as data. Our test set includes repositories written to make the scanner report nothing; they do not succeed.</p></div>
+      <div class="card rv" style="--d:.24s"><div class="ico"><svg viewBox="0 0 24 24"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/></svg></div><h3>Your code is treated as untrusted</h3><p>Instructions hidden in your README, and text a model wrote from your code, are passed to later steps as marked data. The code itself is read as text. Our adversarial test repository, written to make the scanner report nothing, did not suppress its findings in our November 2026 benchmark runs.</p></div>
     </div>
   </div>
 </section>
