@@ -15,4 +15,4 @@ Full suite: see the PR (`tests/test_b080_phase2a.py` adds 23 tests).
 ## Not verified
 OSV was never called live (the sandbox has no route to it): the request and response shapes follow OSV's documented `querybatch` API and are tested against a fake; Go versions are sent without the leading `v`, which should be confirmed on first live use. The model context pass was not run against a real model (replay recordings do not exist yet; B-059). Self-review only.
 ## Release notes
-New outbound host `api.osv.dev` (default constant pending the engineer; `FMEA_OSV_LOOKUP=0` off). New result keys `crypto_inventory.context` and `.enrichment`. Vocabulary 0.3.0. The `crypto` stage costs one model call when assets are flagged; it is inside the spend ceiling. Rollback: revert.
+New outbound host `api.osv.dev` (on by default, engineer's decision 2026-12-05; `FMEA_OSV_LOOKUP=0` off). New result keys `crypto_inventory.context` and `.enrichment`. Vocabulary 0.3.0. The `crypto` stage costs one model call when assets are flagged; it is inside the spend ceiling. Rollback: revert.

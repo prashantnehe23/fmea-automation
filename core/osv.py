@@ -13,7 +13,7 @@ import urllib.request
 
 _log = logging.getLogger(__name__)
 
-# The engineer decides the default (B-080 phase 2, D1): whether a scan queries OSV when FMEA_OSV_LOOKUP is not set.
+# Decided by the engineer 2026-12-05 (B-080 phase 2, D1): on by default, disclosed in the customer statement (C1).
 OSV_LOOKUP_DEFAULT = True
 URL = "https://api.osv.dev/v1/querybatch"
 TIMEOUT_SECONDS = 5
