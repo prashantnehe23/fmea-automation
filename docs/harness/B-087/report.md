@@ -1,6 +1,6 @@
-# B-087 part 1 — report
+# B-087 — report (part 1 below; part 2 at the end)
 
-**Outcome:** part 1 done. Part 2 (B-061 `finding_id` via `finding_uri`, determinism and export criteria on real registry data) stays open.
+**Outcome:** both parts done.
 
 ## Built
 `docs/ontology/` (`fmea.vocab.json`, `README.md`, `VERSIONS.lock`), `core/ontology.py` (loader, validator, `entity_uri`, `finding_uri` seam with `TODO(B-061)`, triples/Turtle/JSON-LD), `tests/test_ontology.py` (42 tests), `rdflib==7.6.0` in `requirements-dev.txt` (test-only, engineer-approved), ADR-040 amendment. No B-061 code or API route touched; no catalog gating, resolver or degree caps (B-088).
@@ -24,5 +24,11 @@ Full suite: `993 passed` (951 before). `pip-audit -r requirements.txt -r require
 ## Release notes
 Additive: new files only, no migration, no consumer yet. Rollback: revert the PR. Monitor: nothing at runtime.
 
+## Part 2 (after B-061, PR #59)
+**Built:** `finding_uri(finding_id)` uses `core.findings.finding_uri_token` (`TODO(B-061)` removed); `finding_triples`, `registry_triples`, `scan_triples` in `core/ontology.py`; `tests/test_ontology_export.py` (8 tests) runs the real pipeline with scripted agents (B-031 harness).
+**Evidence:** full suite `1030 passed` (merged `main` with B-061). Registry and stored-scan export of every finding in all three formats; same-name findings get distinct URIs; scan and registry agree on identity; two scans on two independent databases give byte-identical triples, Turtle and JSON-LD; Turtle and JSON-LD parse to isomorphic graphs.
+**Measurement (synthetic registry, seconds):** before: 1,000 findings Turtle 0.16, JSON-LD 0.15; 5,000 findings Turtle 6.9, JSON-LD 5.8 (quadratic: rows rescanned per entity). Fixed by grouping rows per subject once; after: 5,000 findings 0.12 each. `load_vocab` re-reads per call cost milliseconds and were left alone.
+**Not built:** chains (none exist until B-079); child records beyond scores and root cause (remediation, evidence); cardinality/range limits (no criterion needs them; a new backlog item for the engineer if wanted).
+
 ## Unverified
-Real-registry export and rescans (part 2).
+Nothing for B-087's criteria. Chain export is exercised only when B-079 produces chains.

@@ -46,13 +46,10 @@ def entity_uri(cls: str, ident: str, vocab: dict | None = None) -> str:
     return uri
 
 
-def finding_uri(evidence: str) -> str:
-    """The only place a finding URI is built. TODO(B-061): derive from B-061's stable finding_id (part 2)."""
-    from core.findings import finding_identity
-    identity = finding_identity(evidence)
-    if identity is None:
-        raise ValueError("finding has no stable identity (evidence quote too short); it cannot become an entity")
-    return entity_uri("Finding", identity)
+def finding_uri(finding_id: str) -> str:
+    """The only place a finding URI is built: the stable B-061 finding id (ADR-041), checked by the token function."""
+    from core.findings import finding_uri_token
+    return entity_uri("Finding", finding_uri_token(finding_id))
 
 
 def _class_of(uri, vocab) -> str | None:
@@ -123,19 +120,20 @@ def to_triples(triples, vocab: dict | None = None) -> str:
 
 
 def _entities(rows, vocab) -> dict:
+    """Every entity (subject or object URI), sorted, with its class and its rows (rows are already sorted)."""
     found = {}
-    for s, p, o, is_uri, _ in rows:
-        found.setdefault(s, None)
-        if is_uri:
-            found.setdefault(o, None)
-    return {u: _class_of(u, vocab) for u in sorted(found)}
+    for row in rows:
+        found.setdefault(row[0], []).append(row)
+        if row[3]:
+            found.setdefault(row[2], [])
+    return {u: (_class_of(u, vocab), found[u]) for u in sorted(found)}
 
 
 def to_turtle(triples, vocab: dict | None = None) -> str:
     vocab, rows = _prepare(triples, vocab)
     out = ["@prefix fmea: <urn:fmea:> .\n"]
-    for uri, cls in _entities(rows, vocab).items():
-        parts = [f"a fmea:{cls}"] + [f"fmea:{p} {o}" for s, p, o, _, _ in rows if s == uri]
+    for uri, (cls, own) in _entities(rows, vocab).items():
+        parts = [f"a fmea:{cls}"] + [f"fmea:{p} {o}" for s, p, o, _, _ in own]
         out.append(f"\n{uri} " + " ;\n    ".join(parts) + " .\n")
     return "".join(out)
 
@@ -143,13 +141,36 @@ def to_turtle(triples, vocab: dict | None = None) -> str:
 def to_jsonld(triples, vocab: dict | None = None) -> str:
     vocab, rows = _prepare(triples, vocab)
     graph = []
-    for uri, cls in _entities(rows, vocab).items():
+    for uri, (cls, own) in _entities(rows, vocab).items():
         node = {"@id": uri, "@type": f"fmea:{cls}"}
-        for s, p, o, is_uri, raw in rows:
-            if s == uri:
-                node.setdefault(f"fmea:{p}", []).append({"@id": raw} if is_uri else raw)
+        for s, p, o, is_uri, raw in own:
+            node.setdefault(f"fmea:{p}", []).append({"@id": raw} if is_uri else raw)
         for key, values in node.items():
             if isinstance(values, list):
                 node[key] = values[0] if len(values) == 1 else values
         graph.append(node)
     return json.dumps({"@context": {"fmea": "urn:fmea:"}, "@graph": graph}, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+def finding_triples(finding_id: str, name: str, severity=None, occurrence=None, detection=None, domain=None, state=None) -> list:
+    """The triples of one finding. A root cause of 'unclassified' means no domain was named, so it adds no triple."""
+    uri = finding_uri(finding_id)
+    pairs = [("label", name), ("severity", severity), ("occurrence", occurrence), ("detectability", detection),
+             ("rootCauseDomain", None if domain == "unclassified" else domain), ("lifecycleState", state)]
+    return [(uri, p, v) for p, v in pairs if v is not None]
+
+
+def registry_triples(rows: list[dict]) -> list:
+    """Triples of the registry's findings: the rows of memory.db.get_locked_scenarios."""
+    return [t for r in rows for t in finding_triples(
+        r["finding_id"], r["failure_mode"], r["severity"], r["occurrence"], r["detection"], state=r.get("state"))]
+
+
+def scan_triples(result: dict, states: dict | None = None) -> list:
+    """Triples of a stored scan's findings (a serialized result); `states` maps finding_id to its registry state."""
+    risks = {r["finding_id"]: r for r in result.get("risks") or []}
+    causes = {r["finding_id"]: r for r in result.get("root_causes") or []}
+    return [t for f in result.get("failures") or [] for t in finding_triples(
+        f["finding_id"], f["failure_mode"], risks.get(f["finding_id"], {}).get("severity"),
+        risks.get(f["finding_id"], {}).get("occurrence"), risks.get(f["finding_id"], {}).get("detection"),
+        causes.get(f["finding_id"], {}).get("primary"), (states or {}).get(f["finding_id"]))]

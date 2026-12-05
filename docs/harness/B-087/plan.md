@@ -5,3 +5,8 @@
 - [x] T4 serializers (triples, Turtle, JSON-LD) — determinism, shape, empty input
 - [x] T5 TBox change leaves instances unchanged; TBox/ABox directory test
 - Verify: `python -m pytest tests -q`
+
+## Part 2
+- [x] T6 `finding_uri` on B-061 ids; `tests/test_ontology.py`
+- [x] T7 registry/scan export + determinism + parse — `tests/test_ontology_export.py`
+- [x] T8 measure, then linear serializers — numbers in report
