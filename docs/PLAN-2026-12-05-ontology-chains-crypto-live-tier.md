@@ -19,17 +19,17 @@ Review and accept/reject ADR-037 (revised), ADR-038 (revised), ADR-039 (revised)
 B-061 (stable finding id) gives us the URI basis for findings. Deliver `docs/ontology/` vocabulary, validation tests, TBox/ABox split, triple + Turtle export of the registry. Output: deterministic, diffable exports; validation rejects invalid triples.
 Depends on: B-061, B-058 (CI). Size: M.
 
-### Phase 2 — identity + chains (B-088, then B-079)
-B-088: gated URIs, customer asset inventory import (2+ formats), resolver service, degree caps. B-079: linker emitting only validated triples with confidence, path/degree caps, path_verifier, cut-point ranking, Turtle export of chains, real-repo eval fixtures (B-046).
-Depends on: Phase 1, B-046. Size: L (two items).
-
-### Phase 3 — crypto inventory and PQC (B-080)
+### Phase 2 — crypto inventory and PQC (B-080)
 `crypto_scanner` phase, CryptoInventory as ontology instances, standards table as TBox data, CBOM export mapped to `fmea:`, agility policy, KAT/interop/downgrade/fuzz stubs, PR gate on deprecated primitives.
 Depends on: Phase 1. Size: M.
 
+### Phase 3 — identity + chains (B-088, then B-079)
+B-088: gated URIs, customer asset inventory import (2+ formats), resolver service, degree caps. B-079: linker emitting only validated triples with confidence, path/degree caps, path_verifier, cut-point ranking, Turtle export of chains, real-repo eval fixtures (B-046).
+Depends on: Phase 1, B-046. Size: L (two items).
+
 ### Phase 4 — live tier, in slices (B-081 to B-086)
 Order: B-081 (OCSF ingest + TelemetryEvent mapping) to B-082 (detection packs as Detection entities) to B-083 (correlation via gated URIs) to B-084 (predictor) to B-085 (response with approval gates) to B-086 (feedback: reasoning triples + outcome events + rescan-verified remediation). Each slice ships with tests and a harness report; B-083 hard-depends on B-088.
-Depends on: Phases 1-2 (B-083), B-068 for B-086. Size: L overall, sliced.
+Depends on: Phases 1 and 3 (B-083), B-068 for B-086. Size: L overall, sliced.
 
 ## Dependency summary
 

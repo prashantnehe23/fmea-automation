@@ -88,9 +88,9 @@ Suggested order for B-079..B-088 (details in the "Proposed 2026-12-05" section a
 | Order | Item | Title | Priority | ADR first | Depends on |
 |---|---|---|---|---|---|
 | 1 | B-087 | FMEA ontology as code + triple/Turtle export of the registry | P1 | **yes** (ADR-040) | B-061, B-058 |
-| 2 | B-088 | Identity and catalog layer: gated URIs + customer asset inventory import | P1 | **yes** (ADR-040) | B-087, B-061 |
-| 3 | B-079 | Exploit-chain composition across findings (linker) + real-repo eval fixtures | P1 | **yes** (ADR-037) | B-087, B-046 |
-| 4 | B-080 | Crypto inventory and PQC readiness scan phase | P1 | **yes** (ADR-038) | B-087 |
+| 2 | B-080 | Crypto inventory and PQC readiness scan phase | P1 | **yes** (ADR-038) | B-087 |
+| 3 | B-088 | Identity and catalog layer: gated URIs + customer asset inventory import | P1 | **yes** (ADR-040) | B-087, B-061 |
+| 4 | B-079 | Exploit-chain composition across findings (linker) + real-repo eval fixtures | P1 | **yes** (ADR-037) | B-087, B-046 |
 | 5 | B-081 | Live tier foundation: telemetry ingest + OCSF + ontology mapping | P2 | **yes** (ADR-039) | B-087 |
 | 6 | B-082 | Detection packs emitted per scan | P2 | ADR-037 | B-079, B-081 |
 | 7 | B-083 | Correlation engine via gated URIs | P2 | ADR-039 | B-081, B-082, B-087, B-088 |
@@ -98,7 +98,7 @@ Suggested order for B-079..B-088 (details in the "Proposed 2026-12-05" section a
 | 9 | B-086 | Feedback loop: incidents and human reasoning to evals | P2 | ADR-039 | B-083, B-085, B-068 |
 | 10 | B-084 | Predictor: baselines + intel-driven occurrence recalibration | P3 | ADR-039 | B-083 |
 
-B-080 depends only on B-087, so it could move ahead of B-088 and B-079 (B-079 also waits on B-046) if PQC/CBOM procurement questions are more urgent. The engineer sets the final order.
+B-080 moved to second (engineer, 2026-12-05): it depends only on B-087, and PQC/CBOM questions already come up in procurement. The engineer sets the final order.
 
 ### Paused — resume after the P1 list (moved to P2)
 

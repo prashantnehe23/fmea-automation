@@ -8,10 +8,10 @@ The platform has no cryptographic visibility: scans find failure modes in code a
 
 ## Decision
 
-1. New `crypto_scanner` phase before `gatekeeper`, for any scanned repo: deterministic rules over the code index (primitives, RNG misuse, KDFs, TLS config, hardcoded keys) + dependency manifests checked against OSV/GHSA and `govulncheck`; LLM pass for context only, constrained to emit validated triples (ADR-040).
+1. New `crypto_scanner` phase before `validator`, for any scanned repo: deterministic rules over the code index (primitives, RNG misuse, KDFs, TLS config, hardcoded keys) + dependency manifests checked against OSV/GHSA and `govulncheck`; LLM pass for context only, constrained to emit validated triples (ADR-040).
 2. `CryptoInventory` persisted per project as ontology instances (Algorithm, CryptoAsset, CodeLocation types from `fmea:`): algorithm, purpose, file:line, stdlib/dependency, standard status. Rescan diff raises drift findings; CBOM export per scan and per release, mapped to the ontology (not a fork of the CBOM schema).
 3. The standards table (FIPS 203/204/205, RFC 9180, NIST IR 8547, CNSA 2.0; statuses deprecated / legacy-classical / transitional-hybrid / PQC-native) is **ontology TBox data**, versioned with the ontology via PR (ADR-040 decision 2), not prompt text.
-4. Gatekeeper emits crypto findings with migration paths (hybrid constructions during transition, re-encrypt long-lived data, PQC signatures for long-term artifacts); actuary adds a quantum-exposure factor to Severity under the ADR-020 floors.
+4. Validator emits crypto findings with migration paths (hybrid constructions during transition, re-encrypt long-lived data, PQC signatures for long-term artifacts); actuary adds a quantum-exposure factor to Severity under the ADR-020 floors.
 5. Agility policy per project (`allowed_algorithms`, `require_pq_for_new_data`) enforced on every scan; remediator generates test stubs (ACVP KATs, interop, downgrade rejection, fuzz); PR check (ADR-029) fails on new deprecated primitives.
 
 ## Alternatives considered
