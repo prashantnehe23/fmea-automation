@@ -40,6 +40,12 @@ def stubs(project_id: int):
     return {"stubs": inventory.get("stubs", [])}
 
 
+@router.get("/api/projects/{project_id}/crypto/exposure")
+def exposure(project_id: int):
+    inventory, _, _ = _latest_inventory(project_id)
+    return {"quantum_exposure": inventory.get("quantum_exposure", [])}
+
+
 @router.post("/api/projects/{project_id}/cbom-releases", status_code=201)
 def create_release(project_id: int, body: ReleaseBody, request: Request):
     label = body.label.strip()

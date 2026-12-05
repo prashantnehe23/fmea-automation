@@ -57,6 +57,7 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-062 | Design / Build / Verify | PRAGMA user_version migrations, online backup, backup/restore script, runbook followed by hand; flaky concurrent-open race fixed (root cause reproduced); 8 tests; self-review only |
 | 2026-12-05 | B-080 phase 2b | Design / Build / Verify | agility policy (API only), deterministic stubs, CBOM per release; criteria for stubs and release CBOM ticked; 2c next |
 | 2026-12-05 | B-080 phase 2b | Design / Build / Verify | agility policy (API only), deterministic stubs, CBOM per release; criteria for stubs and release CBOM ticked; 2c next |
+| 2026-12-05 | B-080 phase 2c | Design / Build / Verify | separate quantum_exposure rating (engineer option 1), register unchanged; vocabulary 0.4.0; ADR-038 dated decision; all B-080 criteria ticked |
 | 2026-12-05 | B-094 | Build / Verify | Partial-scan notice, stage list, scan-list marker; 4 frontend tests; self-review only |
 | 2026-12-05 | B-094 | Build / Verify | Partial-scan notice, stage list, scan-list marker; 4 frontend tests; self-review only |
 | 2026-12-05 | B-080 phase 2b | Design / Build / Verify | agility policy (API only), deterministic stubs, CBOM per release; criteria for stubs and release CBOM ticked; 2c next |

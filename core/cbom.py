@@ -29,6 +29,8 @@ def to_cbom(inventory: dict, project: str = "scanned-repository", vocab: dict | 
     context: dict[str, dict] = {}                       # model context triples (B-080 phase 2a), by asset URI
     for subject, predicate, value in (inventory.get("context") or {}).get("triples", []):
         context.setdefault(subject, {})[predicate] = value
+    for rating in inventory.get("quantum_exposure", []):                  # B-080 phase 2c: a separate rating, shown beside each use
+        context.setdefault(ontology.entity_uri("CryptoAsset", rating["asset"], vocab), {})["quantumExposure"] = rating["rating"]
     table = vocab["crypto_standards"]["algorithms"]
     components = []
     for key in sorted({a["algorithm"] for a in inventory["assets"] if a["algorithm"]}):
