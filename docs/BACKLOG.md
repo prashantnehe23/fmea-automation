@@ -664,19 +664,24 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 **Built (2026-12-05):** `frontend/src/components/PartialNotice.jsx` (notice + stage labels), used by `ScanComplete` and `LastScanCard` in `ScanPage.jsx`; `ScanBadge` (project list) shows a partial marker (B-094). No API change. Unverified: not viewed in a browser against a real budget-stopped scan; the 'scan list' is the per-project badge and last-scan card (there is no job list yet).
 
-### B-062 · Versioned Migrations, Backup, Restore and Upgrade Runbook `[ ]` APPROVED 2026-11-23 — P1
+### B-062 · Versioned Migrations, Backup, Restore and Upgrade Runbook `[x]` APPROVED 2026-11-23 — P1 — built 2026-12-05
 
 **Why:** `memory/db.py::get_db` applies a list of `ALTER TABLE` statements on every connection and ignores errors; there is no schema version, backup or restore. Self-hosted installs (ADR-026) upgrade on their own. Design review G3.
 
 **Scope:** `PRAGMA user_version` with numbered migrations; an online SQLite backup before each migration; backup and restore commands that cover the database and the data volume; an upgrade and rollback runbook; CI runs the previous release's database through the upgrade (B-058).
 
 **Acceptance criteria:**
-- [ ] A database from the previous release upgrades and the existing data loads (test)
-- [ ] A failing migration leaves the database at its earlier version and the backup restorable (test)
-- [ ] Backup then restore on a clean volume gives the same projects, scans, findings, users and settings (test)
-- [ ] The runbook is in `docs/` and was followed once by hand (recorded)
+- [x] A database from the previous release upgrades and the existing data loads (test) — `tests/test_b062_migrations.py::test_a_database_from_the_previous_release_upgrades_and_its_data_loads` (also runs in CI with the rest of the suite)
+- [x] A failing migration leaves the database at its earlier version and the backup restorable (test) — `tests/test_b062_migrations.py::test_a_failing_migration_leaves_the_database_at_its_earlier_version_and_the_backup_restorable`
+- [x] Backup then restore on a clean volume gives the same projects, scans, findings, users and settings (test) — `tests/test_b062_migrations.py::test_backup_then_restore_on_a_clean_volume_gives_the_same_projects_scans_findings_users_and_settings`, `test_restore_refuses_a_backup_from_a_newer_release`
+- [x] The runbook is in `docs/` and was followed once by hand (recorded) — `docs/RUNBOOK-UPGRADE.md` (checked by `tests/test_b062_migrations.py::test_the_runbook_names_the_commands_and_the_rollback`); followed by hand once on 2026-12-05 in a scratch data volume, output recorded in `docs/harness/B-062/report.md`
 
 ---
+- [x] Added with the anchor (2026-12-05): concurrent first opens of an old database never raise 'database is locked' (test, repeated in a loop of 60 rounds x 12 threads, with the thread switch interval at 1 microsecond) — `tests/test_b062_migrations.py::test_concurrent_first_opens_of_an_old_database_never_raise_database_is_locked`; `tests/test_b061_stable_finding_id.py::test_ac6_connections_opened_at_once_rebuild_only_once` is unchanged. Root cause (reproduced): every connection ran the whole DDL script, including the switch to WAL, in `get_db()` (`conn.executescript(_DDL)`); the schema now runs once per process under a file lock (`memory/migrations.py`).
+- [x] A database written by a newer release is refused with a plain message — `tests/test_b062_migrations.py::test_a_database_from_a_newer_release_is_refused_with_a_plain_message`; a new database is created at the newest version with no backup — `test_a_new_database_is_created_at_the_latest_version_without_a_backup`
+
+**Built (2026-12-05):** `memory/migrations.py` (framework: `PRAGMA user_version`, online backup before upgrading a database that holds data, one transaction per migration, process and file lock), `memory/db.py` (`MIGRATIONS`: 1 baseline schema [the old DDL, column list and scenarios rebuild, run once], 2 `scan_jobs` and `spend_log` tables [B-060, B-063 now created by migration, not by their modules]), `scripts/fmea_backup.py` (backup and restore of the whole data volume), `docs/RUNBOOK-UPGRADE.md`. Migration 1 is not atomic as a whole (it manages the scenarios rebuild's own transaction) but every step in it is idempotent; its failure leaves version 0 and the backup.
+**Not done / unverified:** backup and restore handle one data directory (`FMEA_DATA_DIR`), not the scattered default locations of a non-container run; no restore drill on Windows; the CI step that upgrades a stored previous-release database file belongs to B-058 (here the old schema is built by the B-061 test fixture); old `.bak` files are not pruned.
 
 ### B-063 · Spend Ceiling on Every Scan Type `[x]` APPROVED 2026-11-23 — P1
 

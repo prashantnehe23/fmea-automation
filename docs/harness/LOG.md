@@ -54,3 +54,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-060 | Build / Verify | ADR-042 accepted; scan jobs, bounded queue, reserved PR slot, cancel, restart recovery, atomic end-of-scan commit; 17 tests; self-review only |
 | 2026-12-05 | B-080 phase 2a | Design / Build / Verify | crypto stage, context pass, OSV enricher, manifest versions, vocabulary 0.3.0; default of OSV lookup pending engineer; 2b and 2c open |
 | 2026-12-05 | B-094 | Build / Verify | Partial-scan notice, stage list, scan-list marker; 4 frontend tests; self-review only |
+| 2026-12-05 | B-062 | Design / Build / Verify | PRAGMA user_version migrations, online backup, backup/restore script, runbook followed by hand; flaky concurrent-open race fixed (root cause reproduced); 8 tests; self-review only |
