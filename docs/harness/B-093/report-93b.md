@@ -11,6 +11,9 @@
 | Comment text sanitised | `test_the_comment_text_of_a_rule_finding_is_sanitised` |
 ## A defect found and fixed on the way
 B-080 phase 1's crypto gate (`_crypto_gate`) built a comment item for **every** crypto finding before filtering on kind, so a pull request that changed a line with a TLS misconfiguration, a weak PBKDF2, a non-cryptographic RNG or a hardcoded key (findings without a `migration` field) raised `KeyError` and the check returned a server error. Only deprecated primitives were tested. Fixed (filter first), covered by the TLS tests above.
+## Review fix (anchor, 2026-12-05)
+`_overrule` replaced every model finding within three lines of a rule hit, including one the model rated above the floor, so a TLS hit (8) could drop a neighbouring model 10 and let a pull request pass that failed before. It now replaces only findings rated at or below the rule's severity; a higher one is kept. Tests: `test_a_floor_never_lowers_a_verdict_a_higher_model_finding_next_to_a_rule_hit_stays_and_still_fails` (fails with the old condition) and `test_a_model_finding_at_or_below_the_floor_is_replaced_and_one_above_is_kept_in_the_same_run`.
+
 ## Limits (stated in the ADR)
 Single-line regular expressions: they can fire on a harmless line (a security-test fixture, documentation quoting an attack) and miss multi-line or aliased forms; only the listed classes are protected; no override exists for a legitimate security test that quotes steering text (the ignore list is deferred). Not verified against a real model or a real repository's pull requests (no live run here).
 ## Release notes

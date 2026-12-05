@@ -121,11 +121,13 @@ def _floor_gate(contents: dict, changes: dict, owner: str, repo: str, sha: str) 
 
 def _overrule(deterministic: list[dict], model_items: list[dict]) -> list[dict]:
     """The model's findings at a place a deterministic rule already reported (same file, within three lines) are replaced by
-    the rule's finding; where the model rated it lower the comment says so. Returns the replaced ones."""
+    the rule's finding when the model rated them no higher than the rule's floor; where it rated lower, the comment says so.
+    A model finding rated above the floor is never replaced: a floor only raises a verdict, it never lowers one. Returns the
+    replaced ones."""
     replaced = []
     for rule_item in deterministic:
         for item in model_items:
-            if item["file"] == rule_item["file"] and abs((item["line"] or 0) - rule_item["line"]) <= 3:
+            if item["file"] == rule_item["file"] and abs((item["line"] or 0) - rule_item["line"]) <= 3 and item["severity"] <= rule_item["severity"]:
                 if item not in replaced:
                     replaced.append(item)
                 if (item["severity"] < rule_item["severity"] and rule_item["rule"] != "pr-floor:steering-text"
