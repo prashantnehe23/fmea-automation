@@ -30,6 +30,7 @@ Faultmap runs where you run it (your server or your container). It fetches your 
 | C10 | The model can propose a change to a score or a fix; nothing changes until a person approves it, and lowering a catastrophic severity needs a written reason that is flagged in the audit trail | `core/chat.py:457 «def _tool_propose_score_adjustment»` | `tests/test_chat.py::test_ac10_model_can_only_propose_nothing_changes_before_a_click`, `tests/test_expert_guard.py::test_lowering_below_9_with_a_justification_is_saved_and_flagged` |
 | C11 | The pull-request check does not change the project's record, and its model spend is capped per check | `core/pr_check.py:200 «with budget.spend_limit(limit)»` | `tests/test_pr_check.py::test_a_check_leaves_the_registry_history_and_scan_record_untouched`, `tests/test_pr_check.py::test_the_spend_limit_stops_the_next_call_and_the_overshoot_is_at_most_one_call` |
 | C12 | Crypto inventories and CBOM exports name algorithms and places, never key material | `core/crypto_scan.py:123 «def _arg_is_literal»` | `tests/test_b065_threat_model.py::test_the_cbom_and_the_inventory_carry_no_key_bytes` |
+| C13 | Learning memory is on by default for each project, keeps finding names and attack chains, and each project can turn it off, which a scan then honours | `memory/db.py:1517 «def project_learning»` | `tests/test_b092_learning_and_record_guard.py::test_a_new_project_has_learning_on_and_the_setting_is_visible`, `tests/test_b092_learning_and_record_guard.py::test_a_scan_uses_the_projects_stored_setting_not_the_request` |
 
 ## 4. What is not promised
 
@@ -37,7 +38,7 @@ Faultmap runs where you run it (your server or your container). It fetches your 
 - **Hostile code can still try to steer the model.** Code is sent inside a marked block that it cannot close, and the model is told to treat it as data, but that is an instruction to a model, not a guarantee. The product reports what it did not examine and does not claim code is safe.
 - **Keys saved by an older version may still be in plain text** until a secret key is set; `/api/health` lists them (`plaintext_keys`) and says what to do. New keys are refused without a secret key (B-090).
 - **What the provider keeps is between you and the provider.** The product does not control the provider's retention or training terms.
-- **Per-project learning memory is on by default.** It keeps finding names and attack-chain text per project in a JSON file on your server (G-4).
+- **Per-project learning memory is on by default.** It keeps finding names and attack-chain text for each project in a JSON file on your server and feeds a short summary of them into later scans of that project. Each project has a checkbox on its scan page ("Learn from this project's findings"); turn it off and nothing new is kept for that project. Pull-request checks never use or update it.
 - **Access is by role, not by project.** Any signed-in user with the role can see every project (B-064).
 - **Files on disk are not encrypted by the product.** Use disk or volume encryption.
 

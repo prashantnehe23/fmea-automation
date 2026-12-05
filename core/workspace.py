@@ -42,7 +42,7 @@ class WorkspaceContext:
     business_tier: str          # "Tier 1" / "Tier 2" / "Tier 3"
     user_type: str              # "external_customers" / "internal_staff" / "b2b"
     business_context: str = ""  # LLM-enriched paragraph (empty until enriched)
-    customer_learning: bool = True  # opt-in for per-workspace learning
+    customer_learning: bool = True  # B-092: on by default (engineer's decision); a project opts out in its settings
 
     @property
     def display_name(self) -> str:
@@ -147,3 +147,12 @@ Output: plain prose only, 2-3 sentences, no headings or bullet points.
     ws.business_context = ctx
     save_workspace_metadata(ws)
     return ctx
+
+
+def with_project_learning(ws: WorkspaceContext) -> WorkspaceContext:
+    """B-092: the project's stored setting decides whether learning memory is used, not what a request says."""
+    import memory.db as db
+    stored = db.project_learning(ws.customer, ws.project)
+    if stored is not None:
+        ws.customer_learning = stored
+    return ws

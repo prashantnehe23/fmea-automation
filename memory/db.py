@@ -288,6 +288,7 @@ def get_db() -> sqlite3.Connection:
         "ALTER TABLE scenarios ADD COLUMN state TEXT DEFAULT 'confirmed'",     # B-031: existing rows count as confirmed
         "ALTER TABLE scenarios ADD COLUMN state_scan_id INTEGER",
         "ALTER TABLE scenarios ADD COLUMN state_changed_at TEXT",
+        "ALTER TABLE projects ADD COLUMN customer_learning INTEGER DEFAULT 1",   # B-092: learning memory on, projects opt out
         "ALTER TABLE chat_proposals ADD COLUMN decided_by TEXT",
         "ALTER TABLE scenarios ADD COLUMN finding_id TEXT",                   # B-061 (ADR-041)
         "ALTER TABLE adjustments ADD COLUMN finding_id TEXT",
@@ -1449,9 +1450,11 @@ def list_portfolios() -> list[dict]:
             "SELECT id, name, created_at FROM portfolios ORDER BY id"
         ).fetchall()]
         projects = [dict(r) for r in conn.execute(
-            "SELECT id, portfolio_id, name, repo_url, business_tier, user_type, created_at "
+            "SELECT id, portfolio_id, name, repo_url, business_tier, user_type, created_at, customer_learning "
             "FROM projects ORDER BY id"
         ).fetchall()]
+        for pr in projects:
+            pr["customer_learning"] = pr["customer_learning"] != 0
         project_map: dict[int, list] = {p["id"]: [] for p in portfolios}
         for pr in projects:
             pid = pr["portfolio_id"]
@@ -1504,10 +1507,23 @@ def create_project(
                 "repo_url": repo_url,
                 "business_tier": business_tier,
                 "user_type": user_type,
+                "customer_learning": True,
                 "created_at": ts,
             }
         finally:
             conn.close()
+
+
+def project_learning(customer: str, project: str) -> bool | None:
+    """The learning-memory setting of the project a workspace belongs to (portfolio name = customer), or None when
+    there is no such project (B-092)."""
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT pr.customer_learning FROM projects pr JOIN portfolios po ON po.id = pr.portfolio_id "
+                           "WHERE po.name=? AND pr.name=?", (customer, project)).fetchone()
+    finally:
+        conn.close()
+    return None if row is None else row["customer_learning"] != 0
 
 
 def update_project(
@@ -1515,6 +1531,7 @@ def update_project(
     repo_url=_UNSET,
     business_tier=_UNSET,
     user_type=_UNSET,
+    customer_learning=_UNSET,
 ) -> None:
     """Update mutable project fields. Fields left as _UNSET are not changed.
     Pass None explicitly to clear a nullable field (e.g. repo_url=None)."""
@@ -1529,6 +1546,9 @@ def update_project(
     if user_type is not _UNSET:
         sets.append("user_type=?")
         params.append(user_type)
+    if customer_learning is not _UNSET:
+        sets.append("customer_learning=?")
+        params.append(int(bool(customer_learning)))
     if not sets:
         return
     params.append(project_id)
