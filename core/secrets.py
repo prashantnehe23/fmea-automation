@@ -18,6 +18,16 @@ log = logging.getLogger(__name__)
 PREFIX = "enc:v1:"
 
 
+class SecretKeyMissing(RuntimeError):
+    """A key or token was about to be stored but FMEA_SECRET_KEY is not set: nothing is ever stored in plain text (B-090)."""
+
+    MESSAGE = ("Keys and tokens are only stored encrypted. Set FMEA_SECRET_KEY first (python -m core.secrets prints a new "
+               "one), restart, and save it again. A key given as an environment variable needs no secret key.")
+
+    def __init__(self):
+        super().__init__(self.MESSAGE)
+
+
 class SecretKeyError(RuntimeError):
     """FMEA_SECRET_KEY is set but is not a valid Fernet key."""
 
@@ -38,7 +48,9 @@ def key_storage() -> str:
 
 def encrypt(value: str) -> str:
     c = cipher()
-    return value if c is None else PREFIX + c.encrypt(value.encode()).decode()
+    if c is None:
+        raise SecretKeyMissing()
+    return PREFIX + c.encrypt(value.encode()).decode()
 
 
 def decrypt(value: str) -> str | None:
@@ -62,6 +74,19 @@ def undecryptable_providers() -> list[str]:
     keys = sorted(pid for pid, k in (get_setting("api_keys") or {}).items() if k and decrypt(k) is None)
     repo = ((get_setting("repo_credentials") or {}).get("github") or {})
     return keys + sorted(f"github:{owner}" for owner, v in repo.items() if v and decrypt(v) is None)
+
+
+def plaintext_keys() -> list[str]:
+    """Stored keys and tokens that are not encrypted: saved before B-090, when a missing secret key allowed plain text."""
+    from core.settings import get_setting
+    keys = sorted(pid for pid, k in (get_setting("api_keys") or {}).items() if k and not k.startswith(PREFIX))
+    repo = ((get_setting("repo_credentials") or {}).get("github") or {})
+    return keys + sorted(f"github:{owner}" for owner, v in repo.items() if v and not v.startswith(PREFIX))
+
+
+def plaintext_message(names: list[str]) -> str:
+    return ("" if not names else "These keys are stored in plain text: " + ", ".join(names) + ". Set FMEA_SECRET_KEY "
+            "(python -m core.secrets prints a new one) and restart: they are then encrypted on start.")
 
 
 def encrypt_stored_keys() -> None:

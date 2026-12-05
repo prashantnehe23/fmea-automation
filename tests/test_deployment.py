@@ -104,10 +104,13 @@ def test_existing_plaintext_keys_are_encrypted_on_startup(tmp_settings, monkeypa
     assert providers.get_api_key("openai") == PLAIN
 
 
-def test_without_secret_key_keys_stay_plaintext_and_health_says_so(tmp_settings, monkeypatch, client):
+def test_without_secret_key_a_key_is_refused_and_health_says_so(tmp_settings, monkeypatch, client):
+    """B-090 changed this: a missing secret key used to store the key in plain text; now nothing is stored."""
+    from core.secrets import SecretKeyMissing
     monkeypatch.delenv("FMEA_SECRET_KEY", raising=False)
-    providers.set_api_key("openai", PLAIN)
-    assert PLAIN in tmp_settings.read_text(encoding="utf-8")
+    with pytest.raises(SecretKeyMissing):
+        providers.set_api_key("openai", PLAIN)
+    assert PLAIN not in (tmp_settings.read_text(encoding="utf-8") if tmp_settings.exists() else "")
     assert client.get("/api/health").json()["key_storage"] == "plaintext"
 
 

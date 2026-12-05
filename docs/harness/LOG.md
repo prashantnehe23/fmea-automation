@@ -47,3 +47,5 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-070 | Design / Build / Verify | Retry + timeout policy at _create, fault injection, replay-miss fails stage; 10 tests; self-review only |
 | 2026-12-05 | B-063 | Design / Build / Verify | Spend ceilings on every entry point, partial results, daily ceiling, admin-only settings; self-review only |
 | 2026-12-05 | B-065 follow-up N2a | Build / Verify | Landing page L2 and L5 corrected; statement table updated; criterion 3 awaits engineer review |
+| 2026-12-05 | B-090 | Design / Build / Verify / Release prep | encrypt refuses without FMEA_SECRET_KEY; routes 409; health lists plaintext keys; 1113 passed; self-review only |
+| 2026-12-05 | B-091 | Design / Build / Verify / Release prep | code_block frames scanned code in nine prompt routes; content-derived id; G-1 closed; landing L2 reworded; 1118 passed; live benchmark comparison left to B-059 |

@@ -1,6 +1,6 @@
 import json
 
-from core.untrusted import model_data_block
+from core.untrusted import code_block, model_data_block
 from core.llm import call_llm, extract_json_text, parse_json_list_leniently
 from core.llm_coercion import coerce_saboteur_json_root
 from core.models import FailureMode, SystemContext
@@ -85,7 +85,7 @@ System cartography (output of the surveyor):
 {model_data_block('system_map', context.model_dump_json())}
 
 Code:
-{code}
+{code_block('code', code)}
 {cap_line}
 Weakness classes to examine (cover as many as are genuinely applicable):
 - Concurrency and race conditions (TOCTOU, double-spend, parallel state mutation)

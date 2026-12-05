@@ -95,7 +95,7 @@ async def startup() -> None:
 async def health():
     """Liveness and readiness: version, database status and how provider keys are stored (B-042)."""
     import memory.db as db
-    from core.secrets import key_storage, undecryptable_providers
+    from core.secrets import key_storage, plaintext_keys, plaintext_message, undecryptable_providers
     try:
         conn = db.get_db()
         try:
@@ -107,7 +107,8 @@ async def health():
         database = "error"
     body = {"status": "ok" if database == "ok" else "degraded", "version": APP_VERSION,
             "database": database, "key_storage": key_storage(),
-            "undecryptable_keys": undecryptable_providers()}
+            "undecryptable_keys": undecryptable_providers(), "plaintext_keys": plaintext_keys()}
+    body["key_storage_message"] = plaintext_message(body["plaintext_keys"])
     return JSONResponse(body, status_code=200 if database == "ok" else 503)
 
 

@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Request
 from api.schemas import ApiKeyBody, CustomModelBody, EndpointBody, ModelPatch, ReasoningPatch, RepoCredentialBody, SpendPatch
 from core.costs import AVAILABLE_MODELS, FALLBACK_RATES, all_models, custom_models, get_rates, rates_known, refresh_pricing
 from core import auth, providers, repo_credentials
+from core.secrets import SecretKeyMissing
 from core.secrets import decrypt
 from core.providers import (
     PROVIDERS, add_custom_model, clear_api_key, get_api_key, get_endpoint, is_configured, key_status, mask_key,
@@ -163,7 +164,10 @@ async def put_provider_key(provider_id: str, body: ApiKeyBody, request: Request)
             status_code=422,
             detail=f"{PROVIDERS[provider_id]['display']} rejected this key. Check it and try again.",
         )
-    set_api_key(provider_id, key)
+    try:
+        set_api_key(provider_id, key)
+    except SecretKeyMissing as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     set_key_status(provider_id, status)
     auth.record_event(request.state.user, "provider_key_set", provider_id)
     return {"id": provider_id, "key_set": True, "key_hint": mask_key(key), "status": status}
@@ -249,7 +253,10 @@ async def put_repo_credential(body: RepoCredentialBody, request: Request):
     status = repo_credentials.verify_token(token)
     if status == "invalid":
         raise HTTPException(status_code=422, detail="GitHub rejected this token. Check it and try again.")
-    key = repo_credentials.set_token(owner, token)
+    try:
+        key = repo_credentials.set_token(owner, token)
+    except SecretKeyMissing as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     auth.record_event(request.state.user, "repo_credential_set", f"github {key}")
     return {"provider": "github", "owner": key, "hint": mask_key(token), "status": status}
 

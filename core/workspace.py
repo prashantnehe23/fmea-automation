@@ -14,6 +14,7 @@ from pathlib import Path
 
 from core import budget
 from core.paths import data_dir
+from core.untrusted import code_block
 
 _MEMORY_ROOT = data_dir(Path(__file__).resolve().parents[1] / "memory")
 
@@ -136,7 +137,7 @@ System tier: {ws.business_tier}
 Primary users: {ws.user_type}
 
 Code excerpt (first 1500 chars):
-{code_snippet[:1500]}
+{code_block('code', code_snippet[:1500])}
 
 Output: plain prose only, 2-3 sentences, no headings or bullet points.
 """.strip()

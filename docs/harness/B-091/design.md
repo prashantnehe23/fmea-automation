@@ -1,0 +1,4 @@
+# B-091 — design (G-1 of the B-065 threat model)
+`core/untrusted.py::code_block(label, code)` frames code verbatim between `<untrusted_code id=T …>` and `</untrusted_code id=T>`, T = first 16 hex of sha256(n + code), n bumped until T is not in the code. Content-derived (not random) so the same code gives the same prompt: replay recordings key on the prompt (ADR-036). The code cannot contain T: it would have to contain its own hash.
+Routes: surveyor, saboteur, controls assessor, scenario linkage, remediator, fix proposals, path hunter, path verifier, workspace business-context enrichment. Not framed: chat tool results (read_file/search_code output is already tool data, covered by the chat system prompt and read-only tools) — listed in the report.
+Blast radius: prompt text only. Must land before the first recording and the B-059 proof run. Code is not sanitised (line numbers and quoted evidence need it verbatim).
