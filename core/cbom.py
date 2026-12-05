@@ -24,8 +24,11 @@ def _purl(ecosystem: str, name: str) -> str:
     return _PURL[ecosystem].format(n=name.replace("@", "%40"))
 
 
-def to_cbom(inventory: dict, project: str = "scanned-repository", vocab: dict | None = None) -> dict:
+def to_cbom(inventory: dict, project: str = "scanned-repository", vocab: dict | None = None, version: str | None = None) -> dict:
     vocab = vocab or ontology.load_vocab()
+    context: dict[str, dict] = {}                       # model context triples (B-080 phase 2a), by asset URI
+    for subject, predicate, value in (inventory.get("context") or {}).get("triples", []):
+        context.setdefault(subject, {})[predicate] = value
     table = vocab["crypto_standards"]["algorithms"]
     components = []
     for key in sorted({a["algorithm"] for a in inventory["assets"] if a["algorithm"]}):
@@ -41,7 +44,8 @@ def to_cbom(inventory: dict, project: str = "scanned-repository", vocab: dict | 
             "type": "cryptographic-asset", "bom-ref": ontology.entity_uri("Algorithm", key, vocab), "name": spec["label"],
             "cryptoProperties": {"assetType": "algorithm", "algorithmProperties": props},
             "evidence": {"occurrences": [{"location": a["file"], "line": line, "symbol": a["symbol"],
-                                          "additionalContext": f"{a['purpose']}; {a['status']}; fmea:cryptoasset-{a['id']}"}
+                                          "additionalContext": f"{a['purpose']}; {a['status']}; fmea:cryptoasset-{a['id']}" + "".join(
+                                             f"; {p}={v}" for p, v in sorted(context.get(ontology.entity_uri("CryptoAsset", a["id"], vocab), {}).items()))}
                                          for a in uses for line in a["lines"]]},
             "properties": [{"name": "fmea:standardStatus", "value": spec["status"]}]
                           + [{"name": "fmea:cites", "value": c} for c in spec["cites"]]})
@@ -51,11 +55,20 @@ def to_cbom(inventory: dict, project: str = "scanned-repository", vocab: dict | 
                            "evidence": {"occurrences": [{"location": a["file"], "line": line} for line in a["lines"]]},
                            "properties": [{"name": "fmea:source", "value": "dependency"}]})
     components.sort(key=lambda c: c["bom-ref"])
+    vulnerabilities = sorted(({"id": vid, "source": {"name": "OSV", "url": f"https://osv.dev/vulnerability/{vid}"},
+                               "affects": [{"ref": ontology.entity_uri("CryptoAsset", adv["asset"], vocab)}]}
+                              for adv in (inventory.get("enrichment") or {}).get("advisories", []) for vid in adv["ids"]),
+                             key=lambda v: (v["id"], v["affects"][0]["ref"]))
+    subject = {"type": "application", "name": project, "bom-ref": "fmea:scanned-subject"}
+    if version:
+        subject["version"] = version
     body = {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
-            "metadata": {"component": {"type": "application", "name": project, "bom-ref": "fmea:scanned-subject"},
+            "metadata": {"component": subject,
                          "tools": {"components": [{"type": "application", "name": "fmea-automation crypto_scan", "version": vocab["version"]}]},
                          "properties": [{"name": "fmea:vocabularyVersion", "value": vocab["version"]}]},
             "components": components}
+    if vulnerabilities:
+        body["vulnerabilities"] = vulnerabilities
     digest = uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(body, sort_keys=True))
     return {**body, "serialNumber": f"urn:uuid:{digest}"}
 

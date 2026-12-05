@@ -317,8 +317,10 @@ def _secret_findings(secrets: list[dict] | None) -> list[dict]:
 
 # ── public API ─────────────────────────────────────────────────────────────────
 
-def scan(files: dict[str, str], secrets: list[dict] | None = None, previous: dict | None = None, vocab: dict | None = None) -> dict:
-    """Inventory of `files` ({path: text}). `previous` is the project's last inventory, for drift."""
+def scan(files: dict[str, str], secrets: list[dict] | None = None, previous: dict | None = None, vocab: dict | None = None,
+         policy: dict | None = None) -> dict:
+    """Inventory of `files` ({path: text}). `previous` is the project's last inventory, for drift; `policy` the project's
+    agility policy (B-080 phase 2b), whose violations are added to the findings."""
     vocab = vocab or ontology.load_vocab()
     table = vocab["crypto_standards"]
     assets: dict[str, dict] = {}
@@ -335,6 +337,10 @@ def scan(files: dict[str, str], secrets: list[dict] | None = None, previous: dic
     current = {"vocab_version": vocab["version"], "assets": sorted(assets.values(), key=lambda a: a["id"]),
                "findings": unique, "unreadable_manifests": unreadable}
     current["drift"] = drift(previous, current)
+    if policy:
+        from core import crypto_policy
+        current["policy"] = policy
+        current["findings"] = sorted(unique + crypto_policy.findings(current, policy, vocab), key=lambda f: (f["file"], f["line"], f["kind"], f["title"]))
     return current
 
 
@@ -381,12 +387,17 @@ def scan_for_pipeline(code: str, scope: dict | None, workspace_id: int | None, p
     inventory. `extra` carries what the model-assisted `crypto` stage added (only its `context` and `enrichment` are taken;
     they never change the assets). Never raises: a failure here must not break the scan."""
     try:
-        previous = None
+        previous, policy = None, None
+        if workspace_id:
+            import memory.db as db
+            policy = db.crypto_policy_for_workspace(workspace_id)
         if persist and workspace_id:
             import memory.db as db
             snapshot = db.get_latest_snapshot(workspace_id)
             previous = ((snapshot or {}).get("findings") or {}).get("crypto_inventory")
-        inventory = scan(files_from_code(code, scope), (scope or {}).get("secrets"), previous)
+        inventory = scan(files_from_code(code, scope), (scope or {}).get("secrets"), previous, policy=policy)
+        from core import crypto_stubs
+        inventory["stubs"] = crypto_stubs.stubs_for(inventory)
         return {**inventory, **{k: v for k, v in (extra or {}).items() if k in ("context", "enrichment")}}
     except Exception:
         _log.warning("crypto scan failed", exc_info=True)
