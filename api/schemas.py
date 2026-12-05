@@ -38,6 +38,7 @@ class ProjectPatch(BaseModel):
     business_tier: str | None = None
     user_type: str | None = None
     customer_learning: bool | None = None
+    crypto_policy: dict | None = None
 
 
 class ModelPatch(BaseModel):
