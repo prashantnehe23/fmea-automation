@@ -1,9 +1,10 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "namespace": "urn:fmea:",
   "classes": [
     "Project", "Workspace", "Component", "CodeLocation", "TrustBoundary", "DataStore", "Secret",
-    "Finding", "Chain", "Detection", "TelemetryEvent", "Incident", "Remediation", "Evidence"
+    "Finding", "Chain", "Detection", "TelemetryEvent", "Incident", "Remediation", "Evidence",
+    "Algorithm", "CryptoAsset"
   ],
   "datatypes": {
     "string": {"base": "string"},
@@ -14,6 +15,9 @@
   "vocabularies": {
     "root_cause_domain": {"source": "root_cause_domains", "adr": "ADR-016"},
     "lifecycle_state": {"source": "lifecycle_states", "adr": "ADR-019"},
+    "crypto_purpose": {"adr": "ADR-038", "values": ["encryption", "hash", "kdf", "key-exchange", "key-material", "rng", "signature", "tls"]},
+    "crypto_source": {"adr": "ADR-038", "values": ["code", "dependency"]},
+    "standard_status": {"adr": "ADR-038", "values": ["PQC-native", "approved-classical", "deprecated", "legacy-classical", "transitional-hybrid"]},
     "precondition_effect": {
       "provisional": true,
       "adr": "ADR-037 (Draft)",
@@ -33,7 +37,7 @@
     "file": {"domain": ["CodeLocation", "Evidence"], "range": "string"},
     "line": {"domain": ["CodeLocation", "Evidence"], "range": "integer"},
     "quote": {"domain": ["Evidence"], "range": "string"},
-    "foundAt": {"domain": ["Finding"], "range": "CodeLocation"},
+    "foundAt": {"domain": ["Finding", "CryptoAsset"], "range": "CodeLocation"},
     "affects": {"domain": ["Finding"], "range": "Component"},
     "rootCauseDomain": {"domain": ["Finding"], "range": "vocab:root_cause_domain"},
     "lifecycleState": {"domain": ["Finding"], "range": "vocab:lifecycle_state"},
@@ -48,7 +52,13 @@
     "detects": {"domain": ["Detection"], "range": "Finding"},
     "remediates": {"domain": ["Remediation"], "range": "Finding"},
     "observedAt": {"domain": ["TelemetryEvent"], "range": "CodeLocation"},
-    "involves": {"domain": ["Incident"], "range": "TelemetryEvent"}
+    "involves": {"domain": ["Incident"], "range": "TelemetryEvent"},
+    "usesAlgorithm": {"domain": ["CryptoAsset"], "range": "Algorithm"},
+    "purpose": {"domain": ["CryptoAsset"], "range": "vocab:crypto_purpose"},
+    "source": {"domain": ["CryptoAsset"], "range": "vocab:crypto_source"},
+    "standardStatus": {"domain": ["Algorithm", "CryptoAsset"], "range": "vocab:standard_status"},
+    "cites": {"domain": ["Algorithm", "CryptoAsset"], "range": "string"},
+    "library": {"domain": ["CryptoAsset"], "range": "string"}
   },
   "mappings": {
     "sarif": {
@@ -58,7 +68,70 @@
       "Evidence": "result.codeFlows / location snippet",
       "rootCauseDomain": "properties.rootCauseDomain"
     },
-    "cbom": {"adr": "B-080", "status": "planned", "note": "Secret and DataStore align with CycloneDX cryptographic-asset components when B-080 lands"},
+    "cbom": {"adr": "ADR-038", "status": "implemented", "format": "CycloneDX 1.6 JSON (CBOM profile, ECMA-424)",
+             "Algorithm": "component type cryptographic-asset, cryptoProperties.assetType algorithm, bom-ref = the fmea: URI",
+             "CryptoAsset": "evidence.occurrences entry (location, line) of its Algorithm component; a dependency CryptoAsset is a library component",
+             "standardStatus": "property fmea:standardStatus", "cites": "property fmea:cites"},
     "ocsf": {"adr": "B-081", "status": "planned", "note": "TelemetryEvent and Incident align with OCSF events when B-081 lands"}
+  },
+  "crypto_standards": {
+    "adr": "ADR-038",
+    "standards": {
+      "FIPS 203": "ML-KEM key encapsulation (NIST, Aug 2024)",
+      "FIPS 204": "ML-DSA signatures (NIST, Aug 2024)",
+      "FIPS 205": "SLH-DSA signatures (NIST, Aug 2024)",
+      "RFC 9180": "Hybrid Public Key Encryption (HPKE)",
+      "NIST IR 8547": "Transition to post-quantum cryptography standards: quantum-vulnerable public-key algorithms deprecated after 2030 and disallowed after 2035",
+      "CNSA 2.0": "NSA Commercial National Security Algorithm Suite 2.0",
+      "NIST SP 800-131A": "Transitioning the use of cryptographic algorithms and key lengths (added to the ADR-038 list to cite hash and symmetric deprecations)"
+    },
+    "algorithms": {
+      "md5": {"label": "MD5", "primitive": "hash", "status": "deprecated", "cites": ["NIST SP 800-131A"], "quantum_vulnerable": false},
+      "sha_1": {"label": "SHA-1", "primitive": "hash", "status": "deprecated", "cites": ["NIST SP 800-131A"], "quantum_vulnerable": false},
+      "sha_2": {"label": "SHA-2", "primitive": "hash", "status": "approved-classical", "cites": ["CNSA 2.0"], "quantum_vulnerable": false},
+      "sha_3": {"label": "SHA-3", "primitive": "hash", "status": "approved-classical", "cites": ["CNSA 2.0"], "quantum_vulnerable": false},
+      "des": {"label": "DES", "primitive": "block-cipher", "status": "deprecated", "cites": ["NIST SP 800-131A"], "quantum_vulnerable": false},
+      "3des": {"label": "3DES", "primitive": "block-cipher", "status": "deprecated", "cites": ["NIST SP 800-131A"], "quantum_vulnerable": false},
+      "rc4": {"label": "RC4", "primitive": "stream-cipher", "status": "deprecated", "cites": ["NIST SP 800-131A"], "quantum_vulnerable": false},
+      "aes": {"label": "AES", "primitive": "block-cipher", "status": "approved-classical", "cites": ["CNSA 2.0"], "quantum_vulnerable": false},
+      "aes_ecb": {"label": "AES-ECB", "primitive": "block-cipher", "status": "deprecated", "cites": ["NIST SP 800-131A"], "quantum_vulnerable": false},
+      "aes_cbc": {"label": "AES-CBC", "primitive": "block-cipher", "status": "approved-classical", "cites": ["CNSA 2.0"], "quantum_vulnerable": false},
+      "aes_gcm": {"label": "AES-GCM", "primitive": "ae", "status": "approved-classical", "cites": ["CNSA 2.0"], "quantum_vulnerable": false},
+      "chacha20_poly1305": {"label": "ChaCha20-Poly1305", "primitive": "ae", "status": "approved-classical", "cites": ["NIST SP 800-131A"], "quantum_vulnerable": false},
+      "rsa": {"label": "RSA", "primitive": "pke", "status": "legacy-classical", "purpose_status": {"encryption": "deprecated"}, "cites": ["NIST IR 8547", "CNSA 2.0"], "quantum_vulnerable": true},
+      "ecdsa": {"label": "ECDSA", "primitive": "signature", "status": "legacy-classical", "cites": ["NIST IR 8547", "CNSA 2.0"], "quantum_vulnerable": true},
+      "ecdh": {"label": "ECDH", "primitive": "key-agree", "status": "legacy-classical", "cites": ["NIST IR 8547", "CNSA 2.0"], "quantum_vulnerable": true},
+      "dh": {"label": "Diffie-Hellman", "primitive": "key-agree", "status": "legacy-classical", "cites": ["NIST IR 8547", "CNSA 2.0"], "quantum_vulnerable": true},
+      "ed25519": {"label": "Ed25519", "primitive": "signature", "status": "legacy-classical", "cites": ["NIST IR 8547", "CNSA 2.0"], "quantum_vulnerable": true},
+      "x25519": {"label": "X25519", "primitive": "key-agree", "status": "legacy-classical", "cites": ["NIST IR 8547", "CNSA 2.0"], "quantum_vulnerable": true},
+      "ml_kem": {"label": "ML-KEM", "primitive": "kem", "status": "PQC-native", "cites": ["FIPS 203", "CNSA 2.0"], "quantum_vulnerable": false},
+      "ml_dsa": {"label": "ML-DSA", "primitive": "signature", "status": "PQC-native", "cites": ["FIPS 204", "CNSA 2.0"], "quantum_vulnerable": false},
+      "slh_dsa": {"label": "SLH-DSA", "primitive": "signature", "status": "PQC-native", "cites": ["FIPS 205"], "quantum_vulnerable": false},
+      "hpke": {"label": "HPKE", "primitive": "kem", "status": "transitional-hybrid", "cites": ["RFC 9180"], "quantum_vulnerable": false},
+      "pbkdf2": {"label": "PBKDF2", "primitive": "kdf", "status": "approved-classical", "cites": ["NIST SP 800-131A"], "quantum_vulnerable": false},
+      "bcrypt": {"label": "bcrypt", "primitive": "kdf", "status": "approved-classical", "cites": [], "quantum_vulnerable": false},
+      "scrypt": {"label": "scrypt", "primitive": "kdf", "status": "approved-classical", "cites": [], "quantum_vulnerable": false},
+      "argon2": {"label": "Argon2", "primitive": "kdf", "status": "approved-classical", "cites": [], "quantum_vulnerable": false}
+    },
+    "libraries": [
+      {"ecosystem": "pypi", "name": "cryptography"}, {"ecosystem": "pypi", "name": "pycryptodome"},
+      {"ecosystem": "pypi", "name": "pycryptodomex"}, {"ecosystem": "pypi", "name": "pycrypto"},
+      {"ecosystem": "pypi", "name": "pyopenssl"}, {"ecosystem": "pypi", "name": "pynacl"},
+      {"ecosystem": "pypi", "name": "bcrypt"}, {"ecosystem": "pypi", "name": "passlib"},
+      {"ecosystem": "pypi", "name": "argon2-cffi"}, {"ecosystem": "pypi", "name": "pyjwt"},
+      {"ecosystem": "pypi", "name": "python-jose"}, {"ecosystem": "pypi", "name": "liboqs-python"},
+      {"ecosystem": "npm", "name": "crypto-js"}, {"ecosystem": "npm", "name": "node-forge"},
+      {"ecosystem": "npm", "name": "jsonwebtoken"}, {"ecosystem": "npm", "name": "bcrypt"},
+      {"ecosystem": "npm", "name": "bcryptjs"}, {"ecosystem": "npm", "name": "tweetnacl"},
+      {"ecosystem": "npm", "name": "libsodium-wrappers"}, {"ecosystem": "npm", "name": "jose"},
+      {"ecosystem": "npm", "name": "@noble/post-quantum"},
+      {"ecosystem": "maven", "name": "org.bouncycastle:bcprov-jdk18on"}, {"ecosystem": "maven", "name": "org.bouncycastle:bcprov-jdk15on"},
+      {"ecosystem": "maven", "name": "org.bouncycastle:bcpkix-jdk18on"}, {"ecosystem": "maven", "name": "com.google.crypto.tink:tink"},
+      {"ecosystem": "maven", "name": "org.springframework.security:spring-security-crypto"},
+      {"ecosystem": "nuget", "name": "bouncycastle.cryptography"}, {"ecosystem": "nuget", "name": "libsodium"},
+      {"ecosystem": "nuget", "name": "system.security.cryptography.algorithms"}, {"ecosystem": "nuget", "name": "microsoft.identitymodel.tokens"},
+      {"ecosystem": "go", "name": "golang.org/x/crypto"}, {"ecosystem": "go", "name": "github.com/cloudflare/circl"},
+      {"ecosystem": "go", "name": "github.com/golang-jwt/jwt"}, {"ecosystem": "go", "name": "filippo.io/age"}
+    ]
   }
 }

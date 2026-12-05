@@ -1,0 +1,10 @@
+{
+  "name": "web",
+  "dependencies": {
+    "crypto-js": "^4.2.0",
+    "express": "^4.19.0"
+  },
+  "devDependencies": {
+    "jose": "^5.0.0"
+  }
+}

@@ -1,0 +1,11 @@
+# B-080 phase 1 — plan (all done)
+- [x] T1 vocabulary 0.2.0 (classes, predicates, vocabularies, standards + library tables) and `VERSIONS.lock` — `tests/test_ontology.py` lock tests, `test_every_algorithm_and_finding_cites_a_standard_the_ontology_defines`
+- [x] T2 fixture repos (`tests/fixtures/crypto/repo_a`, `repo_b`) and inventory rules — `test_inventory_of_*`, `test_clean_code_raises_no_finding` (6), key-literal and secret-scanner tests
+- [x] T3 manifests (requirements, pyproject, package.json, pom.xml, build.gradle, csproj, go.mod) — inventory tests, `test_an_unreadable_manifest_is_listed_not_guessed`
+- [x] T4 drift — `test_a_rescan_after_an_algorithm_change_*`, `test_drift_reports_*`, `test_moving_code_within_a_file_is_not_drift`
+- [x] T5 triples — `test_the_inventory_is_valid_fmea_triples_*`
+- [x] T6 CBOM export + vendored CycloneDX 1.6 schemas — `tests/test_cbom.py`
+- [x] T7 pipeline hook (`crypto_inventory` key) — `test_a_real_pipeline_run_stores_the_inventory_and_the_next_scan_reports_drift`
+- [x] T8 PR-check gate — five tests at the end of `tests/test_pr_check.py`
+- [x] T9 no model, no network — `test_the_scanner_imports_no_model_or_network_code`, `test_scanning_works_with_the_network_closed`
+- Verify: `python -m pytest tests -q`
