@@ -18,7 +18,7 @@ DELETE /api/projects/{project_id}              — delete project
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 import memory.db as db
 from api.schemas import PortfolioIn, ProjectIn, ProjectPatch, WorkspaceIn
@@ -151,7 +151,7 @@ async def create_project(portfolio_id: int, body: ProjectIn):
 
 
 @router.patch("/api/projects/{project_id}")
-async def patch_project(project_id: int, body: ProjectPatch):
+async def patch_project(project_id: int, body: ProjectPatch, request: Request):
     """Partially update a project. Only provided fields are changed."""
     kwargs: dict = {}
     if "repo_url" in body.model_fields_set:
@@ -163,7 +163,10 @@ async def patch_project(project_id: int, body: ProjectPatch):
     if "customer_learning" in body.model_fields_set and body.customer_learning is not None:
         kwargs["customer_learning"] = body.customer_learning
     if "crypto_policy" in body.model_fields_set:
+        from api.policy import ROLE_PERMISSIONS
         from core import crypto_policy
+        if "ci_config" not in ROLE_PERMISSIONS.get(getattr(request.state, "user", {}).get("role"), set()):
+            raise HTTPException(status_code=403, detail="Only a security engineer or an administrator can set a project's crypto policy.")
         try:
             kwargs["crypto_policy"] = crypto_policy.validate(body.crypto_policy)
         except ValueError as exc:

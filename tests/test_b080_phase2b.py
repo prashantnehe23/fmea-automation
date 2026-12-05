@@ -221,3 +221,23 @@ def test_the_routes_work_on_a_scan_the_job_system_finished_and_not_on_a_partial_
     finish_scan_result(done, "code")
     assert len(client.get(f"/api/projects/{created['id']}/crypto/stubs").json()["stubs"]) == 2
     assert client.post(f"/api/projects/{created['id']}/cbom-releases", json={"label": "from-job"}).status_code == 201
+
+
+# --- who may set the policy (engineer's decision, 2026-12-05) -----------------------------------------------------
+
+from test_auth import _user, admin, app  # noqa: E402,F401  (fixtures: real sign-in and roles)
+
+
+def test_only_security_roles_may_set_a_crypto_policy_and_other_project_fields_keep_their_permission(app, admin):
+    created = admin.post("/api/portfolios", json={"name": "Shop"}).json()
+    one = admin.post(f"/api/portfolios/{created['id']}/projects", json={"name": "api"}).json()
+    url = f"/api/projects/{one['id']}"
+    policy = {"crypto_policy": {"allowed_algorithms": ["aes_gcm"]}}
+    risk = _user(admin, "rita", "risk_manager")
+    denied = risk.patch(url, json=policy)
+    assert denied.status_code == 403 and "security engineer" in denied.json()["detail"]
+    assert risk.patch(url, json={"business_tier": "Tier 2"}).status_code == 200            # the other fields: unchanged
+    assert _user(admin, "dana", "developer").patch(url, json=policy).status_code == 403
+    assert _user(admin, "sam", "security_engineer").patch(url, json=policy).status_code == 200
+    assert admin.patch(url, json={"crypto_policy": None}).status_code == 200                # clearing needs it too, and admin has it
+    assert risk.patch(url, json={"crypto_policy": None}).status_code == 403
