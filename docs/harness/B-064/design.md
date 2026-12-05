@@ -1,0 +1,4 @@
+# B-064 design (ADR-027 amendment, Accepted)
+Table `project_members(project_id, user_id, role)`; admins implicit. `core/access.py`: check_project/workspace/portfolio/job/param. `PROJECT_SCOPE` beside `POLICY` names each route's project source; `enforce` checks path/query-carried ids centrally ("read" for read permissions, else "write"); body/name-carried ids are checked by the handler. 404 for non-members, 403 for a too-low project role. Lists filtered. Project link: `workspaces.project_id` (migration 5, backfilled by name; set on workspace creation); project-less workspaces and jobs belong to their creator and administrators.
+Tokens: `api_tokens.scope_repos` (list, owner/repo or owner/*); stored credentials: optional per-owner repo list, checked in `github_fetcher.list_repo` before any request.
+Impact: every project-scoped route; tests that made a second user after a project (they now add the user to the project).

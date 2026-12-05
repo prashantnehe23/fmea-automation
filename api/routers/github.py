@@ -23,7 +23,7 @@ from api.routers.scan import _refused
 from api.schemas import WorkspaceIn
 from api.sse import sse_event, stream_job
 from api.store import build_workspace, finish_scan_result
-from core import auth, budget, repo_credentials, scan_jobs
+from core import access, auth, budget, repo_credentials, scan_jobs
 from core.untrusted import sanitize_text
 from core.github_fetcher import RepoAccessError, fetch_contents, fetch_readme, list_repo, scan_repo
 from core.estimate import estimate_scan
@@ -76,6 +76,9 @@ async def github_scan(req: GithubScanRequest, request: Request):
       complete    — full result + scan_id
       error       — something went wrong
     """
+
+    if req.workspace:                                     # B-064: only a member who may scan can scan into a project
+        access.check_workspace_names(request.state.user, req.workspace.customer, req.workspace.project, "write")
 
     async def generate():
         # ── Stage 1: scan the repo tree ───────────────────────────────────────
@@ -132,6 +135,12 @@ async def github_scan(req: GithubScanRequest, request: Request):
             customer_learning=ws_in.customer_learning if ws_in else True,
         )
 
+        try:
+            access.check_workspace_names(request.state.user, ws.customer, ws.project, "write")      # names taken from the repository
+        except HTTPException:
+            yield sse_event({"stage": "error", "msg": "That project is not available to you.", "code": "not_found", "action": None}, event="error")
+            return
+
         ws = with_project_learning(ws)
 
         # ── Stage 3: download code files ─────────────────────────────────────
@@ -185,7 +194,7 @@ async def github_scan(req: GithubScanRequest, request: Request):
             return finish_scan_result(result, code, known_paths=fetched), {"repo": repo_info}
 
         try:
-            handle = scan_jobs.submit("github_scan", body, workspace_id=db.upsert_workspace(ws) if ws else None,
+            handle = scan_jobs.submit("github_scan", body, workspace_id=db.upsert_workspace(ws, created_by=request.state.user.get("id")) if ws else None,
                                       owner_id=(getattr(request.state, "user", None) or {}).get("id"),
                                       source=code, workspace=req.workspace.model_dump() if req.workspace else None)
         except scan_jobs.QueueFull as exc:

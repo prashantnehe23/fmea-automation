@@ -39,7 +39,7 @@ A hosted identity service as the only option (adds a third party for self-hosted
 - **Scan access equals read access to everything the token reaches.** Anyone with the scan role can scan any repository URL the stored token can read; its code goes to the model provider and the findings are visible to the install. Mitigations built: the catch-all must be explicit and the UI warns that it is wider, every scan that uses a stored token is audited (`scan_with_stored_token`, user and repository), and only administrators manage tokens. Not built: an allowed-repository list per credential (follow-up if a customer needs it).
 - The token is attached only to requests to `api.github.com`, is stripped on redirects to another scheme or host, is validated as printable ASCII on save, and never appears in errors (non-HTTP failures are replaced by a generic message).
 
-## Amendment for B-064: project membership and project-scoped access (**Draft**, proposed 2026-12-05, awaiting the engineer)
+## Amendment for B-064: project membership and project-scoped access (**Accepted**, engineer, 2026-12-05, as drafted; answers under Decided)
 
 ### Context
 The first amendment above left workspace membership organisation-wide: every signed-in user can read every project, and roles limit actions, not visibility. Several teams in one install would see each other's code and findings, and could ask for fixes on any scan id. A stored repository token (B-043) reaches every repository of its owner for anyone who may scan; a CI token (`api_tokens.scope_repo`) is limited to a single repository or none. Project-scoped routes identify the project in different ways: `project_id` (`/api/projects/{id}/…`), `workspace_id` (path or request body: chat, scoring, findings, telemetry, eval, sources), a scan job id (B-060), a chat proposal id, a remediation id. A workspace is linked to a project only by the names (portfolio name, project name).
@@ -78,3 +78,19 @@ The first amendment above left workspace membership organisation-wide: every sig
 4. Stored repository token: is a per-token **allow-list** enough (item 7), or must a stored token only be used for the repository linked to the project the scan runs in?
 5. Non-members get **404** everywhere (item 3)?
 6. A workspace with no project link visible to its creator and administrators only (item 5): acceptable?
+
+### Decided (engineer, 2026-12-05)
+1. **Roles** `owner | member | viewer`; the effective permission is the **lower** of the organisation role and the project role.
+2. **New users get no access** until an administrator or owner adds them; there is no "join every project" setting.
+3. **`risk_manager` and `viewer` see only their own projects**; no install-wide read.
+4. **A stored repository token is used only for its owner's repository allow-list**; a repository outside the list is refused with a plain message (a token saved without a list keeps reaching everything of its owner, and the settings screen keeps saying so).
+5. **Non-members get 404 everywhere.**
+6. **A workspace with no project is visible to its creator and administrators only.**
+Every route is in `api/policy.py::PROJECT_SCOPE`; a test fails when one is missing. The membership screen is out of scope (not a backlog item yet). Migration number: 5 (4 was taken by B-088's inventory tables).
+
+### Implementation notes (B-064)
+- `core/access.py` holds the checks; `memory/project_members.py` the table functions; `api/routers/members.py` the membership API.
+- The path- and query-carried ids (`project_id`, `workspace_id`, `portfolio_id`, `scan_id`, `proposal_id`, `remediation_id`) are checked centrally in `enforce`; routes that carry the project in the body (or by name) call `core.access` first thing in the handler.
+- A portfolio's write checks need member-or-owner on at least one visible project (or an empty portfolio); deleting a portfolio needs write on every project in it.
+- A project creator becomes its `owner` (the creating administrator is a row too, so an owner can leave while an administrator remains an owner).
+- Remediation results (in memory) carry their workspace and creator (`api/store.py::remediation_owner`).

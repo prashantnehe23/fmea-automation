@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import threading
@@ -247,25 +248,42 @@ def setup_token_required() -> bool:
     return bool(os.environ.get("FMEA_SETUP_TOKEN", "").strip())
 
 
-def create_api_token(name: str, created_by: str, repo: str | None = None) -> dict:
-    """A token for CI: shown once, stored only as a hash. It may call the pull-request check and nothing else."""
+def repo_allowed(repos: list[str] | None, repo: str) -> bool:
+    """Is owner/repo inside an allow-list? No list means unrestricted; entries are owner/repo or owner/* (B-064)."""
+    if not repos:
+        return True
+    owner, _, _name = repo.lower().partition("/")
+    return any(r == repo.lower() or r == f"{owner}/*" for r in repos)
+
+
+def create_api_token(name: str, created_by: str, repo: str | None = None, repos: list[str] | None = None) -> dict:
+    """A token for CI: shown once, stored only as a hash. It may call the pull-request check and nothing else.
+    *repos* limits it to those repositories (owner/repo or owner/*); with none it reaches every repository (B-064)."""
     token = "fmea_" + secrets.token_urlsafe(32)
+    allowed = sorted({r.lower() for r in ([repo] if repo else []) + list(repos or [])})
     with db._lock:
         conn = db.get_db()
         try:
-            cur = conn.execute("INSERT INTO api_tokens (name, token_hash, hint, created_by, created_at, scope_repo)"
-                               " VALUES (?, ?, ?, ?, ?, ?)",
+            cur = conn.execute("INSERT INTO api_tokens (name, token_hash, hint, created_by, created_at, scope_repo, scope_repos)"
+                               " VALUES (?, ?, ?, ?, ?, ?, ?)",
                                (name, _hash(token), "••••" + token[-4:], created_by, datetime.now().isoformat(),
-                                repo.lower() if repo else None))
+                                allowed[0] if allowed else None, json.dumps(allowed) if allowed else None))
             conn.commit()
             token_id = cur.lastrowid
         finally:
             conn.close()
-    return {"id": token_id, "name": name, "token": token, "hint": "••••" + token[-4:], "repo": repo.lower() if repo else None}
+    return {"id": token_id, "name": name, "token": token, "hint": "••••" + token[-4:],
+            "repo": allowed[0] if len(allowed) == 1 else None, "repos": allowed}
+
+
+def _token_repos(row) -> list[str]:
+    if row["scope_repos"]:
+        return list(json.loads(row["scope_repos"]))
+    return [row["scope_repo"]] if row["scope_repo"] else []
 
 
 def api_token_user(token: str) -> dict | None:
-    rows = _query("SELECT id, name, scope_repo FROM api_tokens WHERE token_hash=? AND revoked=0", (_hash(token),))
+    rows = _query("SELECT id, name, scope_repo, scope_repos FROM api_tokens WHERE token_hash=? AND revoked=0", (_hash(token),))
     if not rows:
         return None
     try:
@@ -279,13 +297,13 @@ def api_token_user(token: str) -> dict | None:
     except Exception:
         pass
     return {"id": None, "username": f"token:{rows[0]['name']}", "display_name": rows[0]["name"], "role": "ci",
-            "token_id": rows[0]["id"], "scope_repo": rows[0]["scope_repo"]}
+            "token_id": rows[0]["id"], "scope_repo": rows[0]["scope_repo"], "scope_repos": _token_repos(rows[0])}
 
 
 def list_api_tokens() -> list[dict]:
     return [{"id": r["id"], "name": r["name"], "hint": r["hint"], "created_by": r["created_by"],
              "created_at": r["created_at"], "last_used_at": r["last_used_at"], "revoked": bool(r["revoked"]),
-             "repo": r["scope_repo"]}
+             "repo": r["scope_repo"], "repos": _token_repos(r)}
             for r in _query("SELECT * FROM api_tokens ORDER BY id")]
 
 

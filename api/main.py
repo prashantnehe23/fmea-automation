@@ -23,6 +23,7 @@ from api.routers import ci as ci_router
 from api.routers import crypto as crypto_router
 from api.routers import inventory as inventory_router
 from api.routers import jobs as jobs_router
+from api.routers import members as members_router
 from api.routers import imports as imports_router
 from api.routers import eval as eval_router
 from api.routers import findings as findings_router
@@ -67,6 +68,7 @@ app.add_middleware(
 app.include_router(auth_router.router)
 app.include_router(scan.router)
 app.include_router(jobs_router.router)
+app.include_router(members_router.router)
 app.include_router(ci_router.router)
 app.include_router(crypto_router.router)
 app.include_router(inventory_router.router)

@@ -233,11 +233,15 @@ def test_only_security_roles_may_set_a_crypto_policy_and_other_project_fields_ke
     one = admin.post(f"/api/portfolios/{created['id']}/projects", json={"name": "api"}).json()
     url = f"/api/projects/{one['id']}"
     policy = {"crypto_policy": {"allowed_algorithms": ["aes_gcm"]}}
+    from membership import grant
     risk = _user(admin, "rita", "risk_manager")
+    dana, sam = _user(admin, "dana", "developer"), _user(admin, "sam", "security_engineer")
+    for name in ("rita", "dana", "sam"):
+        grant(admin, one["id"], name)
     denied = risk.patch(url, json=policy)
     assert denied.status_code == 403 and "security engineer" in denied.json()["detail"]
     assert risk.patch(url, json={"business_tier": "Tier 2"}).status_code == 200            # the other fields: unchanged
-    assert _user(admin, "dana", "developer").patch(url, json=policy).status_code == 403
-    assert _user(admin, "sam", "security_engineer").patch(url, json=policy).status_code == 200
+    assert dana.patch(url, json=policy).status_code == 403
+    assert sam.patch(url, json=policy).status_code == 200
     assert admin.patch(url, json={"crypto_policy": None}).status_code == 200                # clearing needs it too, and admin has it
     assert risk.patch(url, json={"crypto_policy": None}).status_code == 403

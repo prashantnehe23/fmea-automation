@@ -97,7 +97,13 @@ def recover() -> int:
 
 
 def can_view_job(user: dict | None, job: dict) -> bool:
-    """One place that decides who sees a job. B-064 replaces this with project membership (and 404 for non-members)."""
+    """One place that decides who sees a job (B-064): a member of its project, else its creator, and administrators."""
+    from fastapi import HTTPException
+    from core import access
+    try:
+        access.check_job(user, job, "read")
+    except HTTPException:
+        return False
     return True
 
 
@@ -196,7 +202,7 @@ def view(job_id: int) -> dict | None:
     job = store.get(job_id)
     if job is None:
         return None
-    return {k: job[k] for k in ("id", "kind", "state", "workspace_id", "created_at", "started_at", "finished_at", "stage", "stages_done",
+    return {k: job[k] for k in ("id", "kind", "state", "workspace_id", "owner_user_id", "created_at", "started_at", "finished_at", "stage", "stages_done",
                                 "cost_usd", "budget_reached", "result_scan_id", "error_stage", "error_message")} | {"result": job["result"]}
 
 

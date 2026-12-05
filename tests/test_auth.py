@@ -190,8 +190,7 @@ def test_security_engineer_may_adjust_scores_and_admin_may_set_keys(app, admin, 
     import core.providers as providers
     monkeypatch.setattr(providers, "verify_key", lambda pid, key: "valid")
     se = _user(admin, "sam", "security_engineer")
-    ws = db.upsert_workspace(SimpleNamespace(customer="c", project="p", function="", business_tier="Tier 1",
-                                             user_type="external_customers", business_context=""))
+    _project, ws = _project_workspace(admin, "sam")
     body = {"workspace_id": ws, "finding_id": "f_" + "0" * 16, "failure_mode": "x", "new_s": 5, "new_o": 5, "new_d": 5, "justification": "because"}
     assert se.post("/api/scoring/adjustment", json=body).status_code == 201
     assert se.put("/api/settings/providers/openai/key", json={"api_key": "k"}).status_code == 403
@@ -211,9 +210,25 @@ def _workspace():
                                                user_type="external_customers", business_context=""))
 
 
+def _grant(admin, project_id, username, role="member"):
+    """B-064: a new user sees no project until someone adds them."""
+    uid = next(u["id"] for u in admin.get("/api/users").json() if u["username"] == username)
+    assert admin.put(f"/api/projects/{project_id}/members/{uid}", json={"role": role}).status_code == 200
+
+
+def _project_workspace(admin, *usernames):
+    """A real project (portfolio c, project p) with its workspace linked to it and these users as members."""
+    portfolio = admin.post("/api/portfolios", json={"name": "c"}).json()
+    project = admin.post(f"/api/portfolios/{portfolio['id']}/projects", json={"name": "p"}).json()
+    ws = _workspace()
+    for name in usernames:
+        _grant(admin, project["id"], name)
+    return project["id"], ws
+
+
 def test_adjustment_records_the_signed_in_user(app, admin):
     se = _user(admin, "sam", "security_engineer")
-    ws = _workspace()
+    _project, ws = _project_workspace(admin, "sam")
     body = {"workspace_id": ws, "finding_id": "f_" + "0" * 16, "failure_mode": "x", "new_s": 5, "new_o": 5, "new_d": 5, "justification": "because"}
     created = se.post("/api/scoring/adjustment", json=body).json()
     assert created["adjusted_by"] == "sam"
@@ -222,7 +237,7 @@ def test_adjustment_records_the_signed_in_user(app, admin):
 
 def test_applied_chat_proposal_records_the_signed_in_user(app, admin):
     se = _user(admin, "sam", "security_engineer")
-    ws = _workspace()
+    _project, ws = _project_workspace(admin, "sam")
     db.save_scan_snapshot(ws, None, "fp", {"failures": [{"failure_mode": "SQL injection"}], "risks": []}, {"a.py": "x"})
     thread = db.get_or_create_chat_thread(ws)
     snap = db.get_latest_snapshot(ws)
@@ -247,12 +262,14 @@ def test_a_scan_saved_by_one_user_is_readable_by_another(app, admin):
               "failures": [{"failure_mode": "x"}], "workspace_id": ws, "fingerprint": "f1", "from_cache": False}
     db.save_scan_snapshot(ws, 3, "f1", result, {})
     viewer = _user(admin, "vic", "viewer")
+    _grant(admin, project["id"], "vic", "viewer")
     r = viewer.get(f"/api/projects/{project['id']}/latest-scan")
     assert r.status_code == 200
     body = r.json()
     assert body["workspace_id"] == ws and body["risk_count"] == 1 and body["max_rpn"] == 225
     assert body["result"]["risks"][0]["failure_mode"] == "x" and body["repoUrl"] == "https://github.com/o/r"
     empty = admin.post(f"/api/portfolios/{portfolio['id']}/projects", json={"name": "web"}).json()
+    _grant(admin, empty["id"], "vic", "viewer")
     assert viewer.get(f"/api/projects/{empty['id']}/latest-scan").status_code == 404
     assert viewer.get("/api/projects/9999/latest-scan").status_code == 404
 

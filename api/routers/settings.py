@@ -254,10 +254,13 @@ async def put_repo_credential(body: RepoCredentialBody, request: Request):
     if status == "invalid":
         raise HTTPException(status_code=422, detail="GitHub rejected this token. Check it and try again.")
     try:
-        key = repo_credentials.set_token(owner, token)
+        bad = [r for r in (body.repos or []) if not re.match(r"^[A-Za-z0-9._-]+/([A-Za-z0-9._-]+|\*)$", r.strip())]
+        if bad:
+            raise HTTPException(status_code=422, detail="Repositories are written owner/repo, or owner/* for every repository of an owner.")
+        key = repo_credentials.set_token(owner, token, body.repos)
     except SecretKeyMissing as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-    auth.record_event(request.state.user, "repo_credential_set", f"github {key}")
+    auth.record_event(request.state.user, "repo_credential_set", f"github {key}" + (f" limited to {', '.join(body.repos)}" if body.repos else ""))
     return {"provider": "github", "owner": key, "hint": mask_key(token), "status": status}
 
 
