@@ -33,3 +33,8 @@ We have the same problem in miniature, and it will get worse with the live tier:
 - Deterministic, diffable exports of findings and chains; one schema across scan, chat, PR check, and the live tier.
 - Enables B-079 chains as validated triples with confidence, and makes B-083's event-to-code join deterministic instead of fuzzy.
 - The ontology must stay an analysis schema: chains and cases remain artifacts with evidence, never execution instructions (ADR-024).
+
+## Amendment made during implementation of B-087 part 1 (2026-12-05)
+- **URIs:** `fmea:<type>-<id>` in namespace `urn:fmea:` (no invented domain); the type is read from the URI, and finding URIs come only from `finding_uri(...)`, which uses B-031 identity until B-061 (part 2).
+- **Vocabulary files:** `docs/ontology/fmea.vocab.json` with `VERSIONS.lock` (`version sha256`, append-only); a test fails if the vocabulary, including resolved root-cause domains and lifecycle states, changes without a new lock line.
+- **Serializers hand-rolled** (no RDF library); the ADR-037 preconditions/effects vocabulary is marked provisional until ADR-037 is accepted. Well-formedness checks with a parser are pending the engineer's decision on a test-only `rdflib`.
