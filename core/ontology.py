@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 VOCAB_PATH = Path(__file__).resolve().parent.parent / "docs" / "ontology" / "fmea.vocab.json"
-_URI = re.compile(r"^fmea:([a-z]+)-([A-Za-z0-9_]+)$")
+_URI = re.compile(r"fmea:([a-z]+)-([A-Za-z0-9_]+)")
 
 
 class OntologyError(ValueError):
@@ -39,9 +39,9 @@ def vocab_digest(vocab: dict) -> str:
 
 
 def entity_uri(cls: str, ident: str, vocab: dict | None = None) -> str:
-    vocab = vocab or load_vocab()
+    vocab = load_vocab() if vocab is None else vocab
     uri = f"fmea:{cls.lower()}-{ident}"
-    if cls not in vocab["classes"] or not _URI.match(uri):
+    if cls not in vocab["classes"] or not _URI.fullmatch(uri):
         raise OntologyError(f"cannot build a URI for type {cls!r} with id {ident!r}")
     return uri
 
@@ -56,7 +56,7 @@ def finding_uri(evidence: str) -> str:
 
 
 def _class_of(uri, vocab) -> str | None:
-    m = _URI.match(uri) if isinstance(uri, str) else None
+    m = _URI.fullmatch(uri) if isinstance(uri, str) else None
     return next((c for c in vocab["classes"] if m and c.lower() == m.group(1)), None) if m else None
 
 
@@ -66,7 +66,7 @@ def _check_value(value, rng: str, vocab: dict) -> bool:
     if rng.startswith("vocab:"):
         return isinstance(value, str) and value in vocab["vocabularies"][rng[6:]]["values"]
     spec = vocab["datatypes"][rng]
-    ok = {"string": lambda v: isinstance(v, str),
+    ok = {"string": lambda v: isinstance(v, str) and not re.search("[\ud800-\udfff]", v),
           "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
           "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)}[spec["base"]](value)
     return ok and spec.get("min", value) <= value <= spec.get("max", value)
@@ -74,18 +74,18 @@ def _check_value(value, rng: str, vocab: dict) -> bool:
 
 def validate(triples, vocab: dict | None = None) -> None:
     """Raise OntologyError listing every triple that violates the type system."""
-    vocab = vocab or load_vocab()
+    vocab = load_vocab() if vocab is None else vocab
     errors = []
     for t in triples:
         if not isinstance(t, tuple) or len(t) != 3:
             errors.append(f"{t!r}: not a (subject, predicate, object) triple")
             continue
         s, p, o = t
-        if not isinstance(s, str) or not _URI.match(s):
+        if not isinstance(s, str) or not _URI.fullmatch(s):
             errors.append(f"{t!r}: malformed subject URI (must be in the fmea: namespace)")
         elif _class_of(s, vocab) is None:
             errors.append(f"{t!r}: unknown type in subject URI")
-        elif p not in vocab["predicates"]:
+        elif not isinstance(p, str) or p not in vocab["predicates"]:
             errors.append(f"{t!r}: unknown predicate {p!r}")
         else:
             pred = vocab["predicates"][p]
@@ -101,7 +101,7 @@ def _term(o) -> str:
     """Turtle term for an object; URIs are only ever objects of class-ranged predicates, so the str form is unambiguous per predicate."""
     if isinstance(o, str):
         return '"' + "".join(_ESC.get(c, c if ord(c) >= 32 else f"\\u{ord(c):04x}") for c in o) + '"'
-    return repr(o)
+    return repr(o) + "e0" if isinstance(o, float) and "e" not in repr(o) else repr(o)   # xsd:double, as JSON-LD reads native floats
 
 
 _ESC = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
@@ -109,7 +109,7 @@ _ESC = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
 
 def _prepare(triples, vocab):
     """Validate, then return sorted unique (s, p, object-term, is_uri) rows."""
-    vocab = vocab or load_vocab()
+    vocab = load_vocab() if vocab is None else vocab
     triples = list(triples)
     validate(triples, vocab)
     rows = {(s, p, o if vocab["predicates"][p]["range"] in vocab["classes"] else _term(o),

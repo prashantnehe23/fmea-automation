@@ -10,7 +10,7 @@ Scope: vocabulary as data, validator, serializers, `finding_uri` seam. Part 2 (B
 ## Decisions within ADR-040
 - TBox = `fmea.vocab.json` (version, classes, predicates with domain/range, controlled vocabularies, SARIF/CBOM/OCSF mappings, ADR-037 vocabulary flagged `provisional`). ABox = triples `(subject URI, predicate, object)` supplied by callers; never stored in `docs/ontology/`.
 - Root-cause domains and lifecycle states are read from `core/root_cause_domains.json` / `core.findings.STATES` at validation time, so adding a domain changes no instances.
-- URIs: `fmea:<type-slug>/<id>`; `finding_uri(...)` is the only place a finding URI is built (`TODO(B-061)`: switch to `finding_id`). Unvalidated strings cannot become entities: the validator requires a URI to match its declared type.
+- URIs: `fmea:<type>-<id>` in namespace `urn:fmea:` (changed from `/` during build: `/` is not valid in a Turtle prefixed local name; recorded in the ADR-040 amendment); `finding_uri(...)` is the only place a finding URI is built (`TODO(B-061)`: switch to `finding_id`). Unvalidated strings cannot become entities: the validator requires a URI to match its declared type.
 - Serializers sort triples and escape deterministically; no dependency.
 
 ## Criteria map

@@ -159,7 +159,7 @@ def test_turtle_shape():
     assert ttl.startswith("@prefix fmea: <urn:fmea:> .\n")
     assert 'fmea:label "Shell injection \\"quoted\\"\\nnewline"' in ttl
     assert "fmea:severity 9" in ttl
-    assert "fmea:confidence 0.75" in ttl
+    assert "fmea:confidence 0.75e0" in ttl
     assert "a fmea:Finding" in ttl and "a fmea:CodeLocation" in ttl     # object-only entities are typed too
 
 
@@ -200,3 +200,43 @@ def test_adding_a_domain_changes_no_instance_output(tmp_path):
 def test_ontology_directory_holds_no_instances():
     names = sorted(p.name for p in Path(ontology.VOCAB_PATH).parent.iterdir())
     assert names == ["README.md", "VERSIONS.lock", "fmea.vocab.json"]
+
+
+# --- review fixes: URI/value holes ---
+
+@pytest.mark.parametrize("triple", [
+    ("fmea:finding-abc\n", "label", "x"),
+    (["fmea:finding-abc"], "label", "x"),
+    ("fmea:finding-abc", ["label"], "x"),
+    ("fmea:finding-abc", "label", "\ud800"),
+])
+def test_validator_rejects_malformed_terms(triple):
+    with pytest.raises(OntologyError):
+        validate([triple])
+
+
+def test_entity_uri_rejects_trailing_newline():
+    with pytest.raises(OntologyError):
+        entity_uri("Finding", "abc\n")
+
+
+# --- well-formedness: output parses as RDF and both formats give the same graph (rdflib, test-only) ---
+
+def test_turtle_and_jsonld_parse_to_the_same_graph():
+    import rdflib
+    from rdflib.compare import isomorphic
+    abox = fixture_abox()
+    ttl, jld = rdflib.Graph(), rdflib.Graph()
+    ttl.parse(data=to_turtle(abox), format="turtle")
+    jld.parse(data=to_jsonld(abox), format="json-ld")
+    assert len(ttl) == len(set(abox)) + len({s for s, _, _ in abox} | {o for _, p, o in abox if isinstance(o, str) and o.startswith("fmea:")})
+    assert isomorphic(ttl, jld)
+    ns = rdflib.Namespace("urn:fmea:")
+    assert (ns["finding-" + finding_uri(QUOTE).split("-")[1]], ns.severity, rdflib.Literal(9)) in ttl
+
+
+def test_literal_escaping_round_trips_through_a_parser():
+    import rdflib
+    text = 'quote " backslash \\ tab \t newline \n unicode é \x01'
+    g = rdflib.Graph().parse(data=to_turtle([("fmea:finding-a", "label", text)]), format="turtle")
+    assert [str(o) for o in g.objects(rdflib.URIRef("urn:fmea:finding-a"), rdflib.URIRef("urn:fmea:label"))] == [text]
