@@ -11,7 +11,7 @@ The platform has no cryptographic visibility: scans find failure modes in code a
 1. New `crypto_scanner` phase before `validator`, for any scanned repo: deterministic rules over the code index (primitives, RNG misuse, KDFs, TLS config, hardcoded keys) + dependency manifests checked against OSV/GHSA and `govulncheck`; LLM pass for context only, constrained to emit validated triples (ADR-040).
 2. `CryptoInventory` persisted per project as ontology instances (Algorithm, CryptoAsset, CodeLocation types from `fmea:`): algorithm, purpose, file:line, stdlib/dependency, standard status. Rescan diff raises drift findings; CBOM export per scan and per release, mapped to the ontology (not a fork of the CBOM schema).
 3. The standards table (FIPS 203/204/205, RFC 9180, NIST IR 8547, CNSA 2.0; statuses deprecated / legacy-classical / transitional-hybrid / PQC-native) is **ontology TBox data**, versioned with the ontology via PR (ADR-040 decision 2), not prompt text.
-4. Validator emits crypto findings with migration paths (hybrid constructions during transition, re-encrypt long-lived data, PQC signatures for long-term artifacts); actuary adds a quantum-exposure factor to Severity under the ADR-020 floors.
+4. Validator emits crypto findings with migration paths (hybrid constructions during transition, re-encrypt long-lived data, PQC signatures for long-term artifacts); ~~actuary adds a quantum-exposure factor to Severity under the ADR-020 floors~~ *(superseded 2026-12-05: see the decision at the end of this file)*.
 5. Agility policy per project (`allowed_algorithms`, `require_pq_for_new_data`) enforced on every scan; remediator generates test stubs (ACVP KATs, interop, downgrade rejection, fuzz); PR check (ADR-029) fails on new deprecated primitives.
 
 ## Alternatives considered
@@ -43,7 +43,7 @@ Phase 1 needs neither the spend ceiling (B-063) nor record/replay (B-073).
 **Phase 2, model-assisted and enrichers.** Phase 2 starts after B-063 and B-073 are merged.
 - The model context pass, constrained to validated triples.
 - OSV/GHSA/`govulncheck` lookups as best-effort enrichers (ADR-040 decision 8). A slow or unreachable feed degrades the result and never blocks the scan.
-- The actuary's quantum-exposure factor under the ADR-020 floors.
+- ~~The actuary's quantum-exposure factor under the ADR-020 floors.~~ *(superseded 2026-12-05: a separate rating, see the end of this file)*
 - The per-project agility policy.
 - Remediator test stubs: KAT, interop, downgrade and fuzz.
 - CBOM export per release.
@@ -70,3 +70,6 @@ Phase 1 needs neither the spend ceiling (B-063) nor record/replay (B-073).
 - **Agility policy** per project, API only (no form yet): `projects.crypto_policy` JSON `{allowed_algorithms, require_pq_for_new_data}` validated against the algorithm table; each scan adds `policy-violation` findings (an algorithm outside the list; a new quantum-vulnerable encryption or key-exchange use when post-quantum is required). Changing it uses the existing project PATCH, but **decided 2026-12-05 (engineer): a body that includes `crypto_policy` needs the `ci_config` permission (security engineer, administrator)**; other project fields keep their permission, and a risk manager or developer gets a plain 403.
 - **Remediator stubs** are deterministic templates, not model output (a model would invent test vectors): KAT, interop, downgrade-rejection and fuzz stubs in the language of the file, each failing until filled in.
 - **CBOM per release** is a named, immutable freeze of the latest stored inventory in `cbom_releases` (`POST/GET /api/projects/{id}/cbom-releases`, creation needs `ci_config`), CycloneDX 1.6 with OSV advisories in `vulnerabilities` and the model's context in occurrence notes.
+
+## Decided 2026-12-05: quantum exposure as a separate rating; register severity unchanged; revisit after pilots
+The engineer chose option 1 for the quantum-exposure item. Each use of a quantum-vulnerable public-key algorithm gets a `low` / `medium` / `high` rating (`core/crypto_exposure.py`) from the harvest-now-decrypt-later rule: confidentiality uses start at medium, long-lived data and internet exposure raise it, short-lived data and offline places lower it, a use judged not security relevant is low; a signature starts low and matters only for long-lived artefacts. It carries its reasons, its basis (purpose only, or with the model's context) and a migration path, and appears in `crypto_inventory.quantum_exposure`, `GET /api/projects/{id}/crypto/exposure`, the CBOM (occurrence notes) and the ontology (`quantumExposure`, vocabulary 0.4.0). **No FMEA register severity, occurrence, detection or priority is read or changed** (the actuary and `core/priority.py` do not mention it; a test proves a pipeline run's scores are exactly what the actuary produced). Alternative not taken: crypto findings as scored register entries (new finding source, identity, lifecycle and lock rules). Revisit after pilots.
