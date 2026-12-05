@@ -624,9 +624,9 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Scope:** one threat model in `docs/` (trust boundaries: scanned code, README, SARIF uploads, model output, pull-request authors, CI tokens, identity provider) with the control and test for each; sanitise model-derived text before it re-enters a prompt; a one-page data-flow and security statement for customers.
 
 **Acceptance criteria:**
-- [ ] Each boundary in the document names its control and at least one test that exercises it
-- [ ] A finding name containing prompt instructions reaches later prompts only inside an untrusted-data block (test)
-- [ ] The customer statement matches the code (engineer review) and the landing page claims nothing beyond it
+- [x] Each boundary in the document names its control and at least one test that exercises it — `docs/THREAT-MODEL.md` (16 boundaries); `tests/test_b065_threat_model.py::test_each_boundary_names_a_control_with_a_citation_or_code_path_and_at_least_one_test`, `::test_every_citation_points_at_a_line_that_holds_the_quoted_text`, `::test_every_named_test_exists`
+- [x] A finding name containing prompt instructions reaches later prompts only inside an untrusted-data block (test) — `tests/test_b065_model_text_in_prompts.py` (12 prompt routes)
+- [ ] The customer statement matches the code (engineer review) and the landing page claims nothing beyond it — `docs/CUSTOMER-DATA-FLOW.md` is written and every claim in it is tied to a cited line and a test; **open:** engineer review, and the landing page still claims more than the code supports in two places (L2, L5 in section 5 of the statement), which need the engineer's decision on wording
 
 ---
 
