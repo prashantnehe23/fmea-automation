@@ -15,7 +15,7 @@ import threading
 import urllib.parse
 
 import memory.db as db
-from core import budget, crypto_scan
+from core import budget, crypto_scan, pr_floor
 from core.provider_block import ProviderBlocked, blocked_message
 from core.findings import finding_identity
 from core.github_fetcher import RepoAccessError, fetch_contents, fetch_pr_changes, list_repo
@@ -99,19 +99,47 @@ def _crypto_gate(contents: dict, changes: dict, owner: str, repo: str, sha: str,
         return []
     out = []
     for f in crypto_scan.scan(contents)["findings"]:
+        if f["kind"] != "deprecated-primitive":                     # the other kinds carry no citation or migration path
+            continue
         item = {"failure_mode": f["title"], "severity": severity, "occurrence": None, "detection": None, "rpn": None, "priority": None,
                 "impact": "Cites " + ", ".join(f["cites"]) + ". " + f["migration"], "evidence": f"{f['file']}:{f['line']}",
                 "file": f["file"], "line": f["line"], "rule": "crypto-deprecated-primitive",
                 "url": f"https://github.com/{owner}/{repo}/blob/{urllib.parse.quote(sha)}/{urllib.parse.quote(f['file'])}#L{f['line']}"}
-        if f["kind"] == "deprecated-primitive" and _in_diff(item, changes):
+        if _in_diff(item, changes):
             out.append(item)
     return out
+
+
+def _floor_gate(contents: dict, changes: dict, owner: str, repo: str, sha: str) -> list[dict]:
+    """B-093 (ADR-029 amendment): classes on a severity floor, and text addressed to a reviewing model, in the lines this pull
+    request changes. Deterministic: no model, so a diff cannot talk its way past it and it holds when the budget is reached."""
+    return [{"failure_mode": h["title"], "severity": h["severity"], "occurrence": None, "detection": None, "rpn": None, "priority": None,
+             "impact": h["impact"], "evidence": f"{h['file']}:{h['line']}", "file": h["file"], "line": h["line"], "rule": h["rule"],
+             "url": f"https://github.com/{owner}/{repo}/blob/{urllib.parse.quote(sha)}/{urllib.parse.quote(h['file'])}#L{h['line']}"}
+            for h in pr_floor.hits(contents, changes)]
+
+
+def _overrule(deterministic: list[dict], model_items: list[dict]) -> list[dict]:
+    """The model's findings at a place a deterministic rule already reported (same file, within three lines) are replaced by
+    the rule's finding when the model rated them no higher than the rule's floor; where it rated lower, the comment says so.
+    A model finding rated above the floor is never replaced: a floor only raises a verdict, it never lowers one. Returns the
+    replaced ones."""
+    replaced = []
+    for rule_item in deterministic:
+        for item in model_items:
+            if item["file"] == rule_item["file"] and abs((item["line"] or 0) - rule_item["line"]) <= 3 and item["severity"] <= rule_item["severity"]:
+                if item not in replaced:
+                    replaced.append(item)
+                if (item["severity"] < rule_item["severity"] and rule_item["rule"] != "pr-floor:steering-text"
+                        and "The model rated" not in rule_item["impact"]):
+                    rule_item["impact"] += f" The model rated this place severity {item['severity']}; the rule's floor applies."
+    return replaced
 
 
 def _row(item: dict) -> str:
     if item.get("rule"):
         where = f"[`{item['file']}:{item['line']}`]({item['url']})"
-        return f"- **{_md(item['failure_mode'], 100)}** (deterministic crypto rule) at {where}: {_md(item['impact'], 300)}"
+        return f"- **{_md(item['failure_mode'], 100)}** (deterministic rule {_md(item['rule'], 40)}, severity {item['severity']}) at {where}: {_md(item['impact'], 400)}"
     where = f"[`{item['file']}:{item['line']}`]({item['url']})" if item["url"] else "location not cited"
     return f"- **{_md(item['failure_mode'], 100)}** (severity {item['severity']}, RPN {item['rpn']}) at {where}: {_md(item['impact'])}"
 
@@ -204,7 +232,7 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
         business_context=sanitize_text(scan_input.readme_text, 2000) if scan_input.readme_text else "",
         customer_learning=False)
 
-    crypto = _crypto_gate(contents, changes, owner, repo, head_sha, config["fail_severity"])
+    crypto = _crypto_gate(contents, changes, owner, repo, head_sha, config["fail_severity"]) + _floor_gate(contents, changes, owner, repo, head_sha)
     result = None
     with budget.spend_limit(limit) as tracker:
         try:
@@ -226,8 +254,10 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
     if result is None:
         out["summary"] = f"Budget reached (${limit:.2f}) before the check could finish: passing without a verdict on the code."
         if crypto:
-            out["new"], out["verdict"] = crypto, "fail"
-            out["summary"] = f"{len(crypto)} new use(s) of a deprecated cryptographic primitive (budget reached before the model pass)."
+            out["new"] = crypto
+            blocking = [i for i in crypto if i["severity"] >= config["fail_severity"]]
+            out["verdict"] = "fail" if blocking else "pass"
+            out["summary"] = f"{len(crypto)} deterministic finding(s), {len(blocking)} at severity {config['fail_severity']} or above (budget reached before the model pass)."
         out["comment_markdown"] = _comment(out)
         return out
 
@@ -239,9 +269,12 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
     candidates_regressed = [_finding(by_id[i], risks[i], owner, repo, head_sha) for i in regressed_ids if i in risks]
     # A model reads the whole head and finds things the baseline run did not mention under that name. Only
     # findings in code this pull request touched are the pull request's: the rest are counted, not reported.
-    out["new"] = crypto + [i for i in candidates_new if _in_diff(i, changes)]
-    out["regressed"] = [i for i in candidates_regressed if _in_diff(i, changes)]
-    out["outside_changes"] = len(candidates_new) + len(candidates_regressed) - (len(out["new"]) - len(crypto)) - len(out["regressed"])
+    in_new = [i for i in candidates_new if _in_diff(i, changes)]
+    in_regressed = [i for i in candidates_regressed if _in_diff(i, changes)]
+    replaced = _overrule(crypto, in_new + in_regressed)                      # B-093: a rule's finding stands in for the model's at that place
+    out["new"] = crypto + [i for i in in_new if i not in replaced]
+    out["regressed"] = [i for i in in_regressed if i not in replaced]
+    out["outside_changes"] = len(candidates_new) + len(candidates_regressed) - len(in_new) - len(in_regressed)
     blocking = [i for i in out["new"] + out["regressed"] if i["severity"] >= config["fail_severity"]]
     out["verdict"] = "fail" if blocking else "pass"
     if blocking:
