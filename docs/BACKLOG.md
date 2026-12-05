@@ -94,6 +94,7 @@ Two delivery threads run at once, one item at a time per lane: reliability (lane
 | R2 | B-070 | Timeout and retry policy on every model call | no | none | S |
 | R3 | B-063 | Spend ceiling on every scan type; before any new model-assisted stage ships and before paid live runs | no | none | S |
 | R4 | B-060 | Scans as durable jobs (unblocked by B-061) | **yes** | B-061 | M |
+| R4b | B-094 — *added 2026-12-05* | Show partial (budget-stopped) scans in the UI | no | B-060, B-063 | S |
 | R5 | B-062 | Versioned migrations, backup, restore, upgrade runbook | no | B-058 | S-M |
 | R6 | B-064 | Project membership and project-scoped access | ADR-027 amendment | B-060 | M |
 | R7 | B-074 | Parallel batches within each scan stage (after B-080 phase 1 has added its stage, to avoid clashing pipeline edits) | no | B-070 | M |
@@ -632,6 +633,18 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [ ] Chat decision titles reach prompts only inside an untrusted-data block (test)
 - [ ] A secret pasted into business context is redacted before any prompt (test)
 - [ ] Threat model G-2, G-5 and G-6 closed; report in `docs/harness/B-093/`
+
+### B-094 · Show Partial (Budget-Stopped) Scans in the UI `[ ]` APPROVED 2026-12-05 — P1 (lane R, right after B-060)
+
+**Why:** B-063 stops a scan at the spend ceiling and stores a partial result with `budget_reached` and `stages_not_run`, but the UI does not show this, so a stopped scan looks complete.
+
+**Scope:** the scan view and scan list show that a scan stopped at the spend ceiling and which stages did not run; no API change beyond what B-060 exposes.
+
+**Acceptance criteria:**
+- [ ] A scan result with `budget_reached` shows a visible "stopped at spend ceiling" notice in the scan view (test)
+- [ ] The notice lists the stages that did not run (test)
+- [ ] The scan list marks partial scans differently from complete ones (test)
+- [ ] A complete scan shows no notice (test)
 
 ### B-062 · Versioned Migrations, Backup, Restore and Upgrade Runbook `[ ]` APPROVED 2026-11-23 — P1
 
