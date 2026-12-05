@@ -679,7 +679,7 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Acceptance criteria:**
 - [x] Each boundary in the document names its control and at least one test that exercises it — `docs/THREAT-MODEL.md` (16 boundaries); `tests/test_b065_threat_model.py::test_each_boundary_names_a_control_with_a_citation_or_code_path_and_at_least_one_test`, `::test_every_citation_points_at_code_that_still_holds_the_quoted_text_near_the_cited_line`, `::test_every_named_test_exists`
 - [x] A finding name containing prompt instructions reaches later prompts only inside an untrusted-data block (test) — `tests/test_b065_model_text_in_prompts.py` (12 prompt routes)
-- [ ] The customer statement matches the code (engineer review) and the landing page claims nothing beyond it — `docs/CUSTOMER-DATA-FLOW.md` is written and every claim in it is tied to a cited line and a test; **open:** engineer review, and the landing page still claims more than the code supports in two places (L2, L5 in section 5 of the statement), which need the engineer's decision on wording
+- [ ] The customer statement matches the code (engineer review) and the landing page claims nothing beyond it — `docs/CUSTOMER-DATA-FLOW.md` is written and every claim in it is tied to a cited line and a test; landing page corrected 2026-12-05 (L2, L5 in section 5 of the statement); **open:** the engineer's review of the statement and the page
 
 ---
 
