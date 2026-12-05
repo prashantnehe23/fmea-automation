@@ -5,6 +5,7 @@ and to other scenarios (e.g. zero-amount transfer vs race on balance).
 
 import json
 
+from core.untrusted import model_data_block
 from core.llm import call_llm, extract_json_text
 from core.models import FailureMode, ScenarioExplanation, ScenarioLinkageReport
 
@@ -75,7 +76,7 @@ Code (excerpt may be truncated in UI; reason from structure):
 ---
 
 Failure scenarios (JSON):
-{json.dumps(summaries, indent=2)}
+{model_data_block('findings', summaries)}
 
 Return JSON only with:
 - "explanations": array of one object per failure_mode above, each with:

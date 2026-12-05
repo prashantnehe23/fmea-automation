@@ -18,7 +18,7 @@ import json
 from core.llm import call_llm, extract_json_text
 from core.models import ControlAssessment, FailureMode, RiskScore, SystemContext
 from core.priority import priority_for
-from core.untrusted import as_data_block
+from core.untrusted import as_data_block, model_data_block
 
 _SCORING_DEFINITIONS = """
 SEVERITY (1–10) — Impact to business operations IF this failure occurs.
@@ -73,19 +73,19 @@ You are an FMEA actuary. Score all failure modes below using rigorous FMEA metho
 
 === BUSINESS CONTEXT ===
 System tiering (component → criticality):
-{json.dumps(context.tiering, indent=2)}
+{model_data_block('system_tiering', context.tiering)}
 
 Attack surfaces:
-{json.dumps(context.attack_surfaces, indent=2)}
+{model_data_block('attack_surfaces', context.attack_surfaces)}
 
 Failure domains:
-{json.dumps(context.failure_domains, indent=2)}
+{model_data_block('failure_domains', context.failure_domains)}
 
 === SCORING DEFINITIONS ===
 {_SCORING_DEFINITIONS}
 
 === FAILURE MODES TO SCORE ===
-{json.dumps(items, indent=2)}
+{model_data_block('findings', items)}
 
 === OUTPUT ===
 Return a JSON array of {len(failures)} score objects, in the SAME ORDER as the input.

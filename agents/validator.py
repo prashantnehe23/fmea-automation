@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 
+from core.untrusted import model_data_block
 from core.llm import call_llm, extract_json_text
 from core.models import FailureMode, RiskScore, ValidationResult
 
@@ -131,7 +132,7 @@ def _build_batch_prompt(
 6. Is the RPN priority (Critical/High/Medium) appropriate overall?
 
 === FAILURE MODES TO REVIEW ===
-{json.dumps(items, indent=2)}
+{model_data_block('findings', items)}
 
 === OUTPUT ===
 Return a JSON array of {len(failures)} validation objects, in the SAME ORDER as the input.
@@ -191,26 +192,27 @@ def run_validator(
         # Batch failed — fall back to individual calls
         results = []
         for failure, risk in zip(failures, risks):
+            finding_block = model_data_block("finding", "\n".join([
+                f"Name: {failure.failure_mode}", f"Attack chain: {json.dumps(failure.attack_chain)}",
+                f"Business impact: {failure.business_impact}", f"Blast radius: {failure.blast_radius}",
+                f"Trigger: {failure.trigger}", f"Evidence: {failure.evidence or 'none provided'}"]))
+            risk_block = model_data_block("risk_scoring", "\n".join([
+                f"Severity: {risk.severity}/10 — {risk.severity_rationale}",
+                f"Occurrence: {risk.occurrence}/10 — {risk.occurrence_rationale}",
+                f"Detection: {risk.detection}/10 — {risk.detection_rationale}",
+                f"RPN: {risk.rpn} → Priority: {risk.priority}"]))
             single_prompt = f"""
 {_ROLE_AND_DEFINITIONS}
 
 === FAILURE MODE UNDER REVIEW ===
-Name: {failure.failure_mode}
-Attack chain: {json.dumps(failure.attack_chain)}
-Business impact: {failure.business_impact}
-Blast radius: {failure.blast_radius}
-Trigger: {failure.trigger}
-Evidence: {failure.evidence or "none provided"}
+{finding_block}
 
 === RPN SCORE UNDER REVIEW ===
-Severity: {risk.severity}/10 — {risk.severity_rationale}
-Occurrence: {risk.occurrence}/10 — {risk.occurrence_rationale}
-Detection: {risk.detection}/10 — {risk.detection_rationale}
-RPN: {risk.rpn} → Priority: {risk.priority}
+{risk_block}
 
 Return JSON only:
 {{
-  "failure_mode": "{failure.failure_mode}",
+  "failure_mode": "<the Name from the finding above>",
   "is_realistic": true/false,
   "attack_chain_complete": true/false,
   "rpn_calibrated": true/false,

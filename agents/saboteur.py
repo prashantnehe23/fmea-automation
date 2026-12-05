@@ -1,5 +1,6 @@
 import json
 
+from core.untrusted import model_data_block
 from core.llm import call_llm, extract_json_text, parse_json_list_leniently
 from core.llm_coercion import coerce_saboteur_json_root
 from core.models import FailureMode, SystemContext
@@ -38,7 +39,7 @@ applies to this code, leave it out: never repeat a scenario that no longer appli
 Locked scenarios do not count against the cap: always report every NEW scenario you find in addition to them.
 
 Earlier scenarios:
-{names_list}
+{model_data_block('earlier_scenarios', names_list)}
 
 """
 
@@ -53,7 +54,7 @@ from the earlier lists may live in another part: leave it out only if it does no
         lock_block += f"""
 These scenarios were fixed in the past, or may have been. Report one only if its weakness is present in the code
 below, using its EXACT name; otherwise leave it out.
-{previous_list}
+{model_data_block('previously_fixed_scenarios', previous_list)}
 
 """
 
@@ -81,7 +82,7 @@ explicitly in your head before writing the output:
             a concurrent operation, or an automated scan?
 
 System cartography (output of the surveyor):
-{context.model_dump_json()}
+{model_data_block('system_map', context.model_dump_json())}
 
 Code:
 {code}

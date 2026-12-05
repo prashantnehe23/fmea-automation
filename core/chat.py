@@ -35,7 +35,7 @@ from core.costs import compute_cost
 from core.llm import call_chat, get_model_name, stream_chat
 from core.priority import priority_for
 from core.models import RemediationPlan
-from core.untrusted import as_data_block
+from core.untrusted import as_data_block, model_data_block
 from core.providers import is_configured, model_supports_tools, provider_for_model
 from core.provider_block import ProviderBlocked, blocked_message
 from core.retention import retention_days
@@ -198,6 +198,7 @@ def build_findings_text(findings: dict, adjustments: dict[str, dict]) -> str:
         out.append("Business context:\n" + as_data_block("business_context", ws.get("business_context")))
     if ws.get("business_tier"):
         out.append(f"Business tier: {ws['business_tier']}; users: {ws.get('user_type', '')}")
+    trusted = len(out)           # what follows was written by models from the scanned code (B-065)
     out.append("Component tiering:")
     out += [f"- {k}: {v}" for k, v in sorted((ctx.get("tiering") or {}).items())]
     out.append("Attack surfaces:")
@@ -231,7 +232,7 @@ def build_findings_text(findings: dict, adjustments: dict[str, dict]) -> str:
         if val:
             out.append(f"Validator: confidence {val.get('confidence')}, realistic={val.get('is_realistic')}; "
                        f"challenges: {'; '.join(val.get('challenges') or [])}")
-    return "\n".join(out)
+    return "\n".join(out[:trusted] + [model_data_block("findings", "\n".join(out[trusted:]))])
 
 
 def build_file_index(files: dict[str, str]) -> str:
@@ -271,7 +272,7 @@ def build_system_prompt(snapshot: dict, files: dict[str, str], adjustments: dict
              build_file_index(files) if tools_enabled else "",
              build_decisions_text(proposals or [])]
     if summary:
-        parts.append("## Earlier conversation (summary)\n" + summary)
+        parts.append("## Earlier conversation (summary)\n" + model_data_block("conversation_summary", summary))
     return "\n\n".join(p for p in parts if p)
 
 

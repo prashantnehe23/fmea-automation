@@ -10,6 +10,7 @@ import re
 from typing import Callable
 
 from agents.path_hunter import default_ask
+from core.untrusted import model_data_block
 from core.llm import extract_json_text
 from core.models import ExploitPath
 
@@ -80,15 +81,13 @@ def _excerpts(path: ExploitPath, files: dict[str, str]) -> str:
 
 def _prompt(path: ExploitPath, files: dict[str, str]) -> str:
     steps = "\n".join(f"{i}. {s.file}:{s.lines} - {s.action}" for i, s in enumerate(path.steps, 1))
+    claimed = model_data_block("claimed_path", "\n".join([
+        f"Claimed path: {path.title}", f"Entry point: {path.entry_point}", f"Steps:\n{steps}",
+        f"The check said to fail: {path.broken_check}", f"How an attacker proceeds: {path.exploit}"]))
     return f"""You are checking a claimed attack path against the code. Does this attack path work? Be a sceptic: the claim
 was made by another reviewer who may have missed a check.
 
-Claimed path: {path.title}
-Entry point: {path.entry_point}
-Steps:
-{steps}
-The check said to fail: {path.broken_check}
-How an attacker proceeds: {path.exploit}
+{claimed}
 
 Code excerpts (numbered lines):
 {_excerpts(path, files)}

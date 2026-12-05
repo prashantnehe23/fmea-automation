@@ -18,6 +18,7 @@ import re
 
 from core import budget
 from core.actions import plan_actions
+from core.untrusted import model_data_block
 from core.llm import call_llm, extract_json_text
 from core.models import FailureMode, RemediationPlan, RemediationResult, RiskScore
 
@@ -69,10 +70,10 @@ def generate_fix(
 You are a senior security engineer implementing a fix for a known vulnerability.
 
 === FAILURE MODE ===
-{failure.model_dump_json(indent=2)}
+{model_data_block('finding', failure.model_dump_json(indent=2))}
 
 === TOP FIXES TO IMPLEMENT ===
-{json.dumps(top_fixes, indent=2)}
+{model_data_block('chosen_fixes', top_fixes)}
 
 === RELEVANT CODE SECTION ===
 ```python
