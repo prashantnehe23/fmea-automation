@@ -118,7 +118,7 @@ B-068's triage-acceptance metric (P1 for pilots) goes in after R5 once a pilot d
 
 **Engineer gates (not thread work):** B-059 pre-pilot proof run (P0, needs keys and a budget). It runs after R2, R3 and B-091 (B-091 changes prompts, and replay recordings key on prompts) so live runs are bounded in time and cost, and it is the go/no-go for a pilot.
 
-**After both lanes:** B-093 (P2, threat-model hardening), B-081..B-086 (live tier, still proposed), B-067, B-066, B-069, B-072, B-076, B-077, B-078.
+**After both lanes:** B-093 (P2, threat-model hardening), B-095 (P2, scan queue and cancel in the UI), B-081..B-086 (live tier, still proposed), B-067, B-066, B-069, B-072, B-076, B-077, B-078.
 
 ### Proposed 2026-12-05 — *B-087, B-080, B-088 and B-079 are now ordered in the two-lane table above; B-081..B-086 still pending engineer review*
 
@@ -637,6 +637,18 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [ ] Chat decision titles reach prompts only inside an untrusted-data block (test)
 - [ ] A secret pasted into business context is redacted before any prompt (test)
 - [ ] Threat model G-2, G-5 and G-6 closed; report in `docs/harness/B-093/`
+
+### B-095 · Scan Queue, Running Scans and Cancel in the UI `[ ]` APPROVED 2026-12-05 — P2 (after both lanes) — *follow-up from B-060*
+
+**Why:** B-060 made scans durable jobs that can be queued, listed and cancelled through the API (`/api/scans/{id}`, cancel), but the UI shows none of it: a queued scan looks stuck and a person cannot cancel one.
+
+**Scope:** the UI shows queued and running scans with their stage, lets a permitted person cancel one, and reattaches to a running scan after the page is reloaded. Uses the B-060 job API only; no backend change.
+
+**Acceptance criteria:**
+- [ ] A queued scan shows as queued, and a running scan shows its current stage (test)
+- [ ] Cancelling from the UI calls the cancel route and the scan shows as cancelled (test)
+- [ ] Reloading the page during a scan reattaches to its progress and shows the result when it finishes (test)
+- [ ] A full queue shows the plain "queue is full" message (test)
 
 ### B-094 · Show Partial (Budget-Stopped) Scans in the UI `[ ]` APPROVED 2026-12-05 — P1 (lane R, right after B-060)
 
