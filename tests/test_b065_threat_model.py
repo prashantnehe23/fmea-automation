@@ -138,6 +138,7 @@ def test_the_only_outbound_connections_are_the_ones_the_statement_lists():
         hit = sorted(m for m in names if any(m == b or m.startswith(b + ".") for b in network))
         if hit:
             found[rel] = hit
-    # GitHub fetch and token check; the model provider client and its error types; OIDC; the public price list
+    # GitHub fetch and token check; the model provider client and its error types; OIDC; the public price list;
+    # core/llm_replay.py only builds fake provider errors for fault injection (B-070) and opens no connection
     assert set(found) == {"core/github_fetcher.py", "core/repo_credentials.py", "core/llm.py", "core/llm_errors.py",
-                          "core/provider_block.py", "core/providers.py", "core/oidc.py", "core/costs.py"}, found
+                          "core/provider_block.py", "core/providers.py", "core/oidc.py", "core/costs.py", "core/llm_replay.py"}, found

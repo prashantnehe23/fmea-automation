@@ -11,7 +11,7 @@ import logging
 
 import openai
 
-from core.llm import MissingApiKeyError, get_model_name
+from core.llm import LLMCallFailed, MissingApiKeyError, get_model_name
 from core.provider_block import ProviderBlocked, blocked_message
 from core.providers import PROVIDERS, provider_for_model, set_key_status
 
@@ -25,6 +25,8 @@ def scan_error_event(exc: BaseException) -> dict:
         return {"stage": "error", "msg": blocked_message(exc, "scan"), "code": "provider_blocked",
                 "action": "choose_model"}
     log.warning("scan failed: %s: %s", type(exc).__name__, exc)
+    if isinstance(exc, LLMCallFailed) and exc.__cause__ is not None:
+        exc = exc.__cause__                                  # B-070: the user sees the provider error behind the retries
     provider_id = provider_for_model(get_model_name())
     name = PROVIDERS[provider_id]["display"]
 
