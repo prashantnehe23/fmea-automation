@@ -1,4 +1,4 @@
-# B-088 — design (ADR-040, accepted 2026-12-05; B-087 done). Awaiting anchor review before building.
+# B-088 — design (ADR-040, accepted 2026-12-05; B-087 done). Approved by the anchor 2026-12-05 (answers below); built.
 
 Goal: stable gated URIs for every entity, an import of the customer's asset inventory as an ordered best-effort enricher, a resolver `resolve(event or code location) → URI` (the B-083 prerequisite), and a degree cap so a ubiquitous component cannot dominate the graph. Deterministic: no model, no network, no new dependency (stdlib `csv`, `json`). No pipeline edits (lane R is reworking it); nothing in the scan path changes. B-083 and B-081 are the consumers.
 
@@ -19,7 +19,10 @@ Goal: stable gated URIs for every entity, an import of the customer's asset inve
 | Degree cap | auth-middleware fixture |
 | Report | `docs/harness/B-088/report.md` |
 
-## Questions for the anchor / engineer
+## Answers (anchor, 2026-12-05)
+Q3 cap 25: yes. Q4 `ci_config`: yes. Q5: leave phase 1's CodeLocation URIs and record the gap. Q1 (per portfolio) and Q2 (which real CMDB export first) go to the engineer; building with per-portfolio scope and the two generic fixtures. Schema changes should use B-062's numbered migrations: not on main yet, so the two tables are in `_DDL` and are converted before the PR if B-062 lands first.
+
+## Questions (as asked)
 1. Inventory scope: **per portfolio** (my default: a customer is a portfolio) or install-wide?
 2. The two fixture formats are generic, not a vendor's exact export. Which real CMDB shapes should come first (ServiceNow, a cloud asset export, a spreadsheet)?
 3. Degree cap default 25 per node: OK?

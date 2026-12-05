@@ -58,3 +58,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-094 | Build / Verify | Partial-scan notice, stage list, scan-list marker; 4 frontend tests; self-review only |
 | 2026-12-05 | B-094 | Build / Verify | Partial-scan notice, stage list, scan-list marker; 4 frontend tests; self-review only |
 | 2026-12-05 | B-080 phase 2b | Design / Build / Verify | agility policy (API only), deterministic stubs, CBOM per release; criteria for stubs and release CBOM ticked; 2c next |
+| 2026-12-05 | B-088 | Design / Build / Verify | gated catalog, inventory import (CSV, JSON), resolve, degree cap 25, vocabulary 0.5.0; per-portfolio scope; migration conversion pending B-062 |
