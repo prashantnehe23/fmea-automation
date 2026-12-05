@@ -1,5 +1,5 @@
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "namespace": "urn:fmea:",
   "classes": [
     "Project", "Workspace", "Component", "CodeLocation", "TrustBoundary", "DataStore", "Secret",
@@ -19,6 +19,7 @@
     "crypto_source": {"adr": "ADR-038", "values": ["code", "dependency"]},
     "data_lifetime": {"adr": "ADR-038", "values": ["long", "medium", "short"]},
     "exposure": {"adr": "ADR-038", "values": ["internal", "internet", "offline", "unknown"]},
+    "catalog_source": {"adr": "ADR-040", "values": ["code", "inventory", "registry", "scan"]},
     "quantum_exposure": {"adr": "ADR-038", "values": ["high", "low", "medium"]},
     "yes_no": {"adr": "ADR-038", "values": ["no", "yes"]},
     "standard_status": {"adr": "ADR-038", "values": ["PQC-native", "approved-classical", "deprecated", "legacy-classical", "transitional-hybrid"]},
@@ -66,6 +67,10 @@
     "dataLifetime": {"domain": ["CryptoAsset"], "range": "vocab:data_lifetime", "source": "model context pass (B-080 phase 2)"},
     "exposure": {"domain": ["CryptoAsset"], "range": "vocab:exposure", "source": "model context pass (B-080 phase 2)"},
     "quantumExposure": {"domain": ["CryptoAsset"], "range": "vocab:quantum_exposure", "source": "deterministic rule (B-080 phase 2c)"},
+    "dependsOn": {"domain": ["Component"], "range": "Component", "source": "code index call edges (B-088)"},
+    "implementedBy": {"domain": ["Component"], "range": "Component", "source": "exact repo and path match in an inventory row (B-088)"},
+    "externalId": {"domain": ["Component", "DataStore", "Secret", "TrustBoundary"], "range": "string"},
+    "catalogSource": {"domain": ["*"], "range": "vocab:catalog_source"},
     "securityRelevant": {"domain": ["CryptoAsset"], "range": "vocab:yes_no", "source": "model context pass (B-080 phase 2)"}
   },
   "mappings": {
@@ -141,5 +146,16 @@
       {"ecosystem": "go", "name": "golang.org/x/crypto"}, {"ecosystem": "go", "name": "github.com/cloudflare/circl"},
       {"ecosystem": "go", "name": "github.com/golang-jwt/jwt"}, {"ecosystem": "go", "name": "filippo.io/age"}
     ]
+  },
+  "catalog": {
+    "adr": "ADR-040",
+    "note": "Customer inventory classes (lower case) and the ontology type each becomes. A class not listed here is rejected, never created (B-088).",
+    "classes": {
+      "service": "Component", "application": "Component",
+      "database": "DataStore", "bucket": "DataStore", "queue": "DataStore",
+      "secret store": "Secret",
+      "network zone": "TrustBoundary"
+    },
+    "degree_cap": 25
   }
 }

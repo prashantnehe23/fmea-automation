@@ -1,0 +1,7 @@
+{"result": [
+  {"id": "vm-1", "name": "Batch worker", "class": "service", "repo": "acme/shop", "path": "jobs/cleanup.py"},
+  {"id": "q-1", "name": "Jobs queue", "class": "queue"},
+  {"id": "w-1", "name": "Legacy thing", "class": "Mainframe"},
+  {"name": "No id", "class": "service"},
+  {"id": "svc-notes", "name": "Notes <script>alert(1)</script> service", "class": "Service", "repo": "acme/other", "path": "app.py"}
+]}

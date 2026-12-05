@@ -1,0 +1,11 @@
+id,name,class,environment,repo,path
+svc-pay,Payments API,service,prod,acme/shop,src/payments/charge.py
+svc-auth,Auth Gateway,service,prod,,
+db-orders,Orders DB,database,prod,,
+s3-exports,Exports bucket,bucket,prod,,
+vault-main,Main vault,secret store,prod,,
+zone-dmz,DMZ,network zone,prod,,
+,No Id Service,service,prod,,
+hr-app,HR SaaS,mainframe,prod,,
+x1,,service,prod,,
+svc-pay,Payments API (again),service,prod,,

@@ -349,10 +349,44 @@ def _migrate_3_project_crypto_policy(conn: sqlite3.Connection) -> None:
             raise
 
 
+_INVENTORY_DDL = """
+CREATE TABLE IF NOT EXISTS inventory_entries (
+    portfolio_id INTEGER NOT NULL,
+    uri          TEXT    NOT NULL,
+    type         TEXT    NOT NULL,
+    label        TEXT    NOT NULL,
+    external_id  TEXT    NOT NULL,
+    repo         TEXT,
+    path         TEXT,
+    batch        TEXT    NOT NULL,
+    imported_at  TEXT    NOT NULL,
+    PRIMARY KEY (portfolio_id, uri)
+);
+
+CREATE TABLE IF NOT EXISTS inventory_rejections (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    portfolio_id INTEGER NOT NULL,
+    batch        TEXT    NOT NULL,
+    row          INTEGER NOT NULL,
+    item_id      TEXT,
+    reason       TEXT    NOT NULL,
+    imported_at  TEXT    NOT NULL
+);
+"""
+
+
+def _migrate_4_inventory_tables(conn: sqlite3.Connection) -> None:
+    """B-088: the customer's asset inventory (per portfolio) and the log of rows that were rejected."""
+    for statement in _INVENTORY_DDL.split(";\n"):         # one statement at a time: a migration runs inside its own transaction
+        if statement.strip():
+            conn.execute(statement)
+
+
 MIGRATIONS = [
     migrations.Migration(1, "baseline schema", _migrate_1_baseline, atomic=False),     # manages its own transaction (the scenarios rebuild)
     migrations.Migration(2, "scan_jobs and spend_log tables", _migrate_2_job_and_spend_tables),
     migrations.Migration(3, "projects.crypto_policy", _migrate_3_project_crypto_policy),
+    migrations.Migration(4, "inventory_entries and inventory_rejections", _migrate_4_inventory_tables),
 ]
 
 
@@ -1564,6 +1598,43 @@ def create_project(
             }
         finally:
             conn.close()
+
+
+def portfolio_exists(portfolio_id: int) -> bool:
+    conn = get_db()
+    try:
+        return conn.execute("SELECT 1 FROM portfolios WHERE id=?", (portfolio_id,)).fetchone() is not None
+    finally:
+        conn.close()
+
+
+def save_inventory(portfolio_id: int, batch: str, entries: list[dict], rejected: list[dict]) -> None:
+    """Store an import (B-088): accepted entries replace those with the same URI, rejections are logged."""
+    now = datetime.now().isoformat()
+    with _lock:
+        conn = get_db()
+        try:
+            for e in entries:
+                conn.execute("INSERT OR REPLACE INTO inventory_entries (portfolio_id, uri, type, label, external_id, repo, path, batch, imported_at) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (portfolio_id, e["uri"], e["type"], e["label"], e["external_id"],
+                                                                     e.get("repo", ""), e.get("path", ""), batch, now))
+            for r in rejected:
+                conn.execute("INSERT INTO inventory_rejections (portfolio_id, batch, row, item_id, reason, imported_at) VALUES (?, ?, ?, ?, ?, ?)",
+                             (portfolio_id, batch, r["row"], r.get("id", ""), r["reason"], now))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def get_inventory(portfolio_id: int) -> dict:
+    conn = get_db()
+    try:
+        return {"entries": [dict(r) for r in conn.execute("SELECT uri, type, label, external_id, repo, path, batch, imported_at FROM inventory_entries "
+                                                          "WHERE portfolio_id=? ORDER BY uri", (portfolio_id,))],
+                "rejections": [dict(r) for r in conn.execute("SELECT batch, row, item_id, reason, imported_at FROM inventory_rejections "
+                                                              "WHERE portfolio_id=? ORDER BY id", (portfolio_id,))]}
+    finally:
+        conn.close()
 
 
 def crypto_policy_for_workspace(workspace_id: int) -> dict | None:
