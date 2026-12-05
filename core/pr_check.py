@@ -15,7 +15,7 @@ import threading
 import urllib.parse
 
 import memory.db as db
-from core import budget
+from core import budget, crypto_scan
 from core.provider_block import ProviderBlocked, blocked_message
 from core.findings import finding_identity
 from core.github_fetcher import RepoAccessError, fetch_contents, fetch_pr_changes, list_repo
@@ -91,7 +91,26 @@ def _finding(f, risk, owner: str, repo: str, sha: str) -> dict:
             "evidence": f.evidence, "file": path, "line": line, "url": url}
 
 
+def _crypto_gate(contents: dict, changes: dict, owner: str, repo: str, sha: str, severity: int) -> list[dict]:
+    """B-080 phase 1 (ADR-038): a deprecated primitive on a line the pull request touches fails the check. Deterministic: no
+    model, so it holds when the budget is reached. Without the diff nothing can be called new, so nothing is reported."""
+    if not changes:
+        return []
+    out = []
+    for f in crypto_scan.scan(contents)["findings"]:
+        item = {"failure_mode": f["title"], "severity": severity, "occurrence": None, "detection": None, "rpn": None, "priority": None,
+                "impact": "Cites " + ", ".join(f["cites"]) + ". " + f["migration"], "evidence": f"{f['file']}:{f['line']}",
+                "file": f["file"], "line": f["line"], "rule": "crypto-deprecated-primitive",
+                "url": f"https://github.com/{owner}/{repo}/blob/{urllib.parse.quote(sha)}/{urllib.parse.quote(f['file'])}#L{f['line']}"}
+        if f["kind"] == "deprecated-primitive" and _in_diff(item, changes):
+            out.append(item)
+    return out
+
+
 def _row(item: dict) -> str:
+    if item.get("rule"):
+        where = f"[`{item['file']}:{item['line']}`]({item['url']})"
+        return f"- **{_md(item['failure_mode'], 100)}** (deterministic crypto rule) at {where}: {_md(item['impact'], 300)}"
     where = f"[`{item['file']}:{item['line']}`]({item['url']})" if item["url"] else "location not cited"
     return f"- **{_md(item['failure_mode'], 100)}** (severity {item['severity']}, RPN {item['rpn']}) at {where}: {_md(item['impact'])}"
 
@@ -176,6 +195,7 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
         business_context=sanitize_text(scan_input.readme_text, 2000) if scan_input.readme_text else "",
         customer_learning=False)
 
+    crypto = _crypto_gate(contents, changes, owner, repo, head_sha, config["fail_severity"])
     result = None
     with budget.spend_limit(limit) as tracker:
         try:
@@ -193,6 +213,9 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
                               + (", …" if len(skipped) > 5 else "") + ".")
     if result is None:
         out["summary"] = f"Budget reached (${limit:.2f}) before the check could finish: passing without a verdict on the code."
+        if crypto:
+            out["new"], out["verdict"] = crypto, "fail"
+            out["summary"] = f"{len(crypto)} new use(s) of a deprecated cryptographic primitive (budget reached before the model pass)."
         out["comment_markdown"] = _comment(out)
         return out
 
@@ -204,9 +227,9 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
     candidates_regressed = [_finding(by_id[i], risks[i], owner, repo, head_sha) for i in regressed_ids if i in risks]
     # A model reads the whole head and finds things the baseline run did not mention under that name. Only
     # findings in code this pull request touched are the pull request's: the rest are counted, not reported.
-    out["new"] = [i for i in candidates_new if _in_diff(i, changes)]
+    out["new"] = crypto + [i for i in candidates_new if _in_diff(i, changes)]
     out["regressed"] = [i for i in candidates_regressed if _in_diff(i, changes)]
-    out["outside_changes"] = len(candidates_new) + len(candidates_regressed) - len(out["new"]) - len(out["regressed"])
+    out["outside_changes"] = len(candidates_new) + len(candidates_regressed) - (len(out["new"]) - len(crypto)) - len(out["regressed"])
     blocking = [i for i in out["new"] + out["regressed"] if i["severity"] >= config["fail_severity"]]
     out["verdict"] = "fail" if blocking else "pass"
     if blocking:
