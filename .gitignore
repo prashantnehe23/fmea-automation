@@ -53,3 +53,7 @@ benchmarks/results/*real*.json
 
 # B-073 fetched snapshot of the pinned repository
 benchmarks/recordings/snapshot/
+
+# B-062 migration lock and pre-upgrade backups
+memory/fmea.db.migrate.lock
+memory/fmea.db.pre-v*.bak
