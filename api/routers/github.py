@@ -13,21 +13,17 @@ POST /api/github/preview  — return the repo file listing + README path without
 from __future__ import annotations
 
 import asyncio
-import queue
 
+import memory.db as db
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from api.schemas import WorkspaceIn, serialize_result
-from api.sse import sse_event
-from core.llm_errors import scan_error_event
-from core import budget
-from core.budget import BudgetReached
-from core.provider_block import ProviderBlocked
-from api.store import build_workspace, next_scan_id, scan_store
-from core import auth, repo_credentials
-from core.chat import persist_scan_for_chat
+from api.routers.scan import _refused
+from api.schemas import WorkspaceIn
+from api.sse import sse_event, stream_job
+from api.store import build_workspace, finish_scan_result
+from core import auth, budget, repo_credentials, scan_jobs
 from core.untrusted import sanitize_text
 from core.github_fetcher import RepoAccessError, fetch_contents, fetch_readme, list_repo, scan_repo
 from core.estimate import estimate_scan
@@ -167,62 +163,36 @@ async def github_scan(req: GithubScanRequest, request: Request):
             "code_length": len(code),
         })
 
-        # ── Stage 4: FMEA pipeline ────────────────────────────────────────────
-        progress: queue.SimpleQueue[str] = queue.SimpleQueue()
+        # ── Stage 4: FMEA pipeline, as a job: closing this stream does not stop it (B-060) ──────────────────
+        refused = _refused(ws)
+        if refused:
+            yield sse_event(refused, event="error")
+            return
 
-        def _on_progress(stage: str) -> None:
-            progress.put(stage)
-
-        loop = asyncio.get_running_loop()
-        fut = loop.run_in_executor(
-            None,
-            lambda: budget.run_scan(req.max_spend_usd, ws, run_fmea,
+        def body(job_id, on_progress):
+            result = budget.run_scan(req.max_spend_usd, ws, run_fmea,
                 code,
                 max_failure_modes=req.max_failure_modes,
                 force_rerun=req.force_rerun,
                 workspace=ws,
-                on_progress=_on_progress,
+                on_progress=on_progress,
                 scope=scope,
                 batches=scan_input.batch_codes,
                 discovery=req.discovery,
-            ),
-        )
-
-        while not fut.done():
-            while not progress.empty():
-                yield sse_event({"stage": progress.get_nowait(), "status": "running"})
-            await asyncio.sleep(0.2)
-
-        while not progress.empty():
-            yield sse_event({"stage": progress.get_nowait(), "status": "done"})
+            )
+            repo_info = {"owner": ref.owner, "repo": ref.repo, "branch": ref.branch, "files_scanned": len(fetched),
+                         "readme_used": bool(readme_text)}
+            return finish_scan_result(result, code, known_paths=fetched), {"repo": repo_info}
 
         try:
-            result = fut.result()
-        except (Exception, ProviderBlocked, BudgetReached) as exc:
-            yield sse_event(scan_error_event(exc), event="error")
+            handle = scan_jobs.submit("github_scan", body, workspace_id=db.upsert_workspace(ws) if ws else None,
+                                      owner_id=(getattr(request.state, "user", None) or {}).get("id"),
+                                      source=code, workspace=req.workspace.model_dump() if req.workspace else None)
+        except scan_jobs.QueueFull as exc:
+            yield sse_event({"stage": "error", "msg": str(exc), "code": "queue_full", "action": None}, event="error")
             return
-
-        scan_id = next_scan_id()
-        serialized = serialize_result(result)
-        scan_store[scan_id] = {
-            "result": serialized,
-            "code": code,
-            "workspace": req.workspace,
-        }
-        persist_scan_for_chat(serialized, code, known_paths=fetched)  # B-025: results chat memory
-
-        yield sse_event({
-            "stage": "complete",
-            "scan_id": scan_id,
-            "result": serialized,
-            "repo": {
-                "owner": ref.owner,
-                "repo": ref.repo,
-                "branch": ref.branch,
-                "files_scanned": len(fetched),
-                "readme_used": bool(readme_text),
-            },
-        })
+        async for frame in stream_job(handle.job_id, {"stage": "init", "msg": "FMEA pipeline started", "job_id": handle.job_id}):
+            yield frame
 
     return StreamingResponse(
         generate(),

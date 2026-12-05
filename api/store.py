@@ -14,26 +14,31 @@ from typing import Any
 from api.schemas import WorkspaceIn
 from core.workspace import WorkspaceContext, with_project_learning
 
-# ── ID generators (reset on server restart — fine for a local tool) ──────────
+# ── ID generator (reset on server restart — fine for a local tool) ───────────
+# Scans no longer have a store or counter here: a scan's id is its job id (core/scan_jobs.py, B-060).
 
-_scan_id_gen = itertools.count(1)
 _rem_id_gen  = itertools.count(1)
-
-def next_scan_id() -> int:
-    return next(_scan_id_gen)
 
 def next_rem_id() -> int:
     return next(_rem_id_gen)
 
 # ── Stores ────────────────────────────────────────────────────────────────────
 
-# scan_id → {"result": dict, "code": str, "workspace": WorkspaceIn | None}
-scan_store: dict[int, dict[str, Any]] = {}
-
 # remediation_id → list[dict]
 remediation_store: dict[int, list[dict[str, Any]]] = {}
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
+
+def finish_scan_result(result: dict, code: str, known_paths: list[str] | None = None) -> dict:
+    """Serialise a finished scan and keep what the results chat needs. A scan the budget stopped is a partial result: it is
+    the job's result, but it never becomes the project's stored snapshot (B-063)."""
+    from api.schemas import serialize_result
+    from core.chat import persist_scan_for_chat
+    serialized = serialize_result(result)
+    if not serialized.get("budget_reached"):
+        persist_scan_for_chat(serialized, code, known_paths=known_paths)      # B-025: results chat memory
+    return serialized
+
 
 def build_workspace(ws_in: WorkspaceIn) -> WorkspaceContext:
     """Convert a WorkspaceIn request model to a WorkspaceContext dataclass."""

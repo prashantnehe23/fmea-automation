@@ -30,7 +30,11 @@ def _as_days(value) -> int | None:
 def purge_now() -> int:
     """Delete stored source older than the retention period. Returns files deleted."""
     import memory.db as db
-    return db.purge_expired_sources(retention_days())
+    from datetime import datetime, timedelta
+    from memory import scan_jobs
+    days = retention_days()
+    scan_jobs.purge_sources((datetime.now() - timedelta(days=days)).isoformat())      # B-060: a finished job's copy of the code
+    return db.purge_expired_sources(days)
 
 
 def start_background_purge(interval_seconds: int = 6 * 3600) -> threading.Thread:

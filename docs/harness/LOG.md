@@ -51,3 +51,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-090 | Design / Build / Verify / Release prep | encrypt refuses without FMEA_SECRET_KEY; routes 409; health lists plaintext keys; 1113 passed; self-review only |
 | 2026-12-05 | B-091 | Design / Build / Verify / Release prep | code_block frames scanned code in nine prompt routes; content-derived id; G-1 closed; landing L2 reworded; 1118 passed; live benchmark comparison left to B-059 |
 | 2026-12-05 | B-092 | Design / Build / Verify / Release prep | Learning memory on by default with per-project opt-out (stored setting wins over the request), record mode refused without FMEA_LLM_ALLOW_RECORD=1; G-4 and G-7 closed; 1151 + 109 passed; self-review only |
+| 2026-12-05 | B-060 | Build / Verify | ADR-042 accepted; scan jobs, bounded queue, reserved PR slot, cancel, restart recovery, atomic end-of-scan commit; 17 tests; self-review only |

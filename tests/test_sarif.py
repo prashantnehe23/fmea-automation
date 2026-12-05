@@ -459,7 +459,9 @@ def test_imports_are_not_used_up_when_the_scan_could_not_be_saved(monkeypatch, t
     h, wid = lifecycle_setup(monkeypatch, tmp_path)
     db.add_imported_findings(wid, "i1", "Trivy", [(i.dedupe_key, i.failure.model_dump()) for i in parse_sarif(load("trivy"), FILES).items])
     monkeypatch.setattr(pipeline._db, "save_scan", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("disk full")))
-    h.scan([lifecycle_failure("Ours", "a.py:1 `x = compute(secret_value)`")])
+    from core.job_context import ScanCommitError          # B-060: a scan that cannot be saved now fails loudly, and rolls back
+    with pytest.raises(ScanCommitError):
+        h.scan([lifecycle_failure("Ours", "a.py:1 `x = compute(secret_value)`")])
     assert len(db.pending_imported_findings(wid)) == 2
 
 

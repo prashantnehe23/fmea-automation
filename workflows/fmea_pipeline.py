@@ -14,6 +14,7 @@ from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
 from core import budget, crypto_scan, partial_result
+from core.job_context import ScanCommitError
 from core.partial_result import ScanProgress
 from core.line_numbers import number_lines
 from core.batch_merge import merge_contexts, merge_failures, merge_linkage
@@ -33,6 +34,7 @@ from memory.scenario_registry import (
     find_matching_scenario,
     fix_candidates,
     get_locked_scenarios,
+    prepare_registration,
     previous_names,
     record_scan_outcome,
     register_new_scenarios,
@@ -422,51 +424,51 @@ def _run_fmea(
         eval_store.append_eval(evaluation, workspace)
         drift_alerts = eval_store.detect_drift(workspace)
 
-    # ── Learning memory update ─────────────────────────────────────────────────
-    if persist:
-        update_from_run(failures, risks, workspace, domains=domains)
-
     # ── Fingerprint ────────────────────────────────────────────────────────────
     from memory.workspace_store import _fingerprint
     fingerprint = _fingerprint(code)
 
-    # ── Scenario registry: persist new scenarios + save scan to DB ─────────────
+    # ── End-of-scan commit (B-060, ADR-042): the registry, the scan row, imported-finding marks, the eval and the lifecycle
+    # are one transaction. Any failure rolls all of it back and fails the scan, naming the write.
     db_scan_id: int | None = None
     lifecycle_changes: dict = {}
     pending_fixes: list[dict] = []
     if workspace_id and persist:
         progress.enter("registry")
-        register_new_scenarios(workspace_id, fingerprint, failures, risks, locked)
-        import json as _json
+        prepared = prepare_registration(failures, locked)          # the embeddings are model calls: made before the transaction opens
+        step = "registry"
         try:
-            db_scan_id = _db.save_scan(
-                workspace_id, fingerprint,
-                _json.dumps({"fingerprint": fingerprint}, default=str),
-                get_call_count(),
-                0.0,
-            )
-            # Backfill run_id → scan_id so all agent spans written before
-            # save_scan() are retrospectively linked to this scan row.
-            if db_scan_id:
-                run_id = get_run_id()
+            with _db.transaction():
+                register_new_scenarios(workspace_id, fingerprint, failures, risks, locked, prepared=prepared)
+                step = "scan row"
+                import json as _json
+                db_scan_id = _db.save_scan(
+                    workspace_id, fingerprint,
+                    _json.dumps({"fingerprint": fingerprint}, default=str),
+                    get_call_count(),
+                    0.0,
+                )
+                run_id = get_run_id()      # agent spans written before save_scan() are linked to this scan row
                 if run_id:
                     _db.backfill_telemetry_scan_id(run_id, db_scan_id)
-        except Exception:
-            db_scan_id = None
-        if db_scan_id:            # a scan that was not saved has not used them up
-            _db.mark_imported_used([x["id"] for x in active if x["status"] == "pending"], db_scan_id)
-        try:
-            if db_scan_id:
+                step = "imported findings"
+                _db.mark_imported_used([x["id"] for x in active if x["status"] == "pending"], db_scan_id)
+                step = "eval"
                 _db.save_eval(workspace_id, db_scan_id, evaluation.__dict__)
-        except Exception:
-            pass
+                step = "lifecycle"
+                lifecycle_changes = ({} if discovery == "paths"      # locked findings were not part of this scan: do not call them 'not seen'
+                                     else record_scan_outcome(workspace_id, db_scan_id, failures, locked))
+                pending_fixes = fix_candidates(workspace_id)
+        except Exception as exc:
+            db_scan_id, lifecycle_changes, pending_fixes = None, {}, []
+            raise ScanCommitError(step, exc) from exc
+
+    # ── Learning memory update: a file, so after the commit; a failure is logged, not a rollback ──────────────
+    if persist:
         try:
-            lifecycle_changes = ({} if discovery == "paths"      # locked findings were not part of this scan: do not call them 'not seen'
-                                 else record_scan_outcome(workspace_id, db_scan_id, failures, locked))
-            pending_fixes = fix_candidates(workspace_id)
+            update_from_run(failures, risks, workspace, domains=domains)
         except Exception:
-            logging.getLogger(__name__).warning("finding lifecycle bookkeeping failed", exc_info=True)
-            lifecycle_changes, pending_fixes = {}, []     # lifecycle bookkeeping must never fail a scan
+            logging.getLogger(__name__).warning("learning memory update failed", exc_info=True)
 
     progress.enter("eval")
 

@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import memory.db as db
-from core import auth
+from core import auth, scan_jobs
 from core.pr_check import PrCheckError, run_pr_check
 
 router = APIRouter(tags=["ci"])
@@ -44,7 +44,11 @@ async def pr_check(body: PrCheckRequest, request: Request):
     if scope and scope != body.repo.lower():
         raise HTTPException(403, f"This token is limited to {scope}.")
     try:
-        out = await asyncio.to_thread(run_pr_check, owner, repo, body.head_sha, body.pr_number, body.budget_usd)
+        # B-060: a job of its own kind on a reserved worker slot, so long scans cannot starve CI; the request waits for it
+        handle = scan_jobs.submit("pr_check", lambda job_id, on_progress: (
+            run_pr_check(owner, repo, body.head_sha, body.pr_number, body.budget_usd), None),
+            owner_id=(getattr(request.state, "user", None) or {}).get("id"))
+        out = await asyncio.wrap_future(handle.future)
     except PrCheckError as exc:
         raise HTTPException(exc.status, str(exc))
     number = f"#{body.pr_number}" if body.pr_number else ""

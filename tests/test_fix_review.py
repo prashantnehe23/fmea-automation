@@ -90,8 +90,7 @@ def _body(stored, **kw):
 # ── A: the stored snapshot is the source of truth ─────────────────────────────
 
 def test_a_fix_is_proposed_from_the_database_with_nothing_in_server_memory(client, stored, prompts):
-    from api.store import scan_store
-    scan_store.clear()                                               # a restarted server
+    # (B-060: there is no in-memory scan store any more; the stored snapshot is all there is)
     r = client.post("/api/remediate/finding", json=_body(stored))
     assert r.status_code == 200, r.text
     body = r.json()

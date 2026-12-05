@@ -527,20 +527,24 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
-### B-060 · Scans as Durable Jobs with One Id and a Bounded Queue `[ ]` APPROVED 2026-11-23 — P1, *ADR first*
+### B-060 · Scans as Durable Jobs with One Id and a Bounded Queue `[x]` APPROVED 2026-11-23 — P1, built 2026-12-05, *ADR-042 accepted*
 
 **Why:** a scan runs inside the SSE request (`api/routers/scan.py`, `api/routers/github.py`) on the default thread pool; its UI id is a process counter (`api/store.py`) unrelated to the database id; no queue, no cancel, no record of a running scan. A dropped connection hides a result that is still being paid for; a restart loses it; PR-check volume has no backpressure. Design review G1.
 
 **Scope:** ADR; `scan_jobs` table (state, owner, project, started, finished, cost so far, error); bounded worker pool with a per-install concurrency limit; the stream reads the job; one database id everywhere; `GET /api/scans/{id}` and cancel; `scan_store` and the counters retired. *Added 2026-12-02:* the end-of-scan persistence (scan row, eval, scenario registry, lifecycle) becomes one transaction that fails the job loudly; today these are separate writes and some sit inside `except: pass` (`workflows/fmea_pipeline.py`, registry block).
 
 **Acceptance criteria:**
-- [ ] ADR accepted
-- [ ] A failure injected into any final write leaves no scan row, registry change or lifecycle change, and the job is `failed` with the stage named (test)
-- [ ] Closing the stream mid-scan does not stop the scan; reopening shows progress and the result (test)
-- [ ] With the limit at N, scan N+1 waits in `queued` and starts when one finishes (test)
-- [ ] A restart marks running jobs `failed` with a plain reason; no result is attributed to the wrong id (test)
-- [ ] Cancel stops further model calls within one in-flight call (test with a fake model)
-- [ ] No route reads `scan_store` (grep test)
+- [x] ADR accepted — ADR-042 accepted 2026-12-05 (engineer)
+- [x] A failure injected into any final write leaves no scan row, registry change or lifecycle change, and the job is `failed` with the stage named (test) — `tests/test_b060_scan_jobs.py::test_a_failure_in_any_final_write_leaves_nothing_and_fails_the_job_naming_the_write` (registry, scan row, imported findings, eval, lifecycle x2)
+- [x] Closing the stream mid-scan does not stop the scan; reopening shows progress and the result (test) — `tests/test_b060_scan_jobs.py::test_closing_the_stream_mid_scan_does_not_stop_the_scan_and_reopening_shows_progress_and_result`, `test_the_scan_route_returns_the_job_id_in_its_first_event`
+- [x] With the limit at N, scan N+1 waits in `queued` and starts when one finishes (test) — `tests/test_b060_scan_jobs.py::test_with_the_limit_at_two_the_third_scan_waits_queued_and_starts_when_one_finishes`, `test_a_full_queue_refuses_the_next_scan_with_a_plain_message`
+- [x] A restart marks running jobs `failed` with a plain reason; no result is attributed to the wrong id (test) — `tests/test_b060_scan_jobs.py::test_a_restart_fails_unfinished_jobs_with_a_plain_reason_and_no_result_is_attributed_to_the_wrong_id`
+- [x] Cancel stops further model calls within one in-flight call (test with a fake model) — `tests/test_b060_scan_jobs.py::test_cancel_stops_further_model_calls_within_one_in_flight_call`, `test_cancelling_a_queued_job_cancels_it_at_once_and_it_never_runs`
+- [x] No route reads `scan_store` (grep test) — `tests/test_b060_scan_jobs.py::test_no_route_reads_scan_store`
+- [x] Engineer additions (2026-12-05): PR checks run on a reserved slot — `test_a_pr_check_starts_at_once_while_the_main_pool_is_full_of_long_scans`; a budget-stopped partial result is the job's result and never reaches registry, cache, learning or snapshot — `test_a_budget_stopped_partial_result_is_the_jobs_result_and_changes_nothing_else`; a finished job's copy of the code follows source retention — `test_a_finished_jobs_copy_of_the_code_follows_source_retention`
+
+**Built (2026-12-05):** `core/scan_jobs.py` (pool, queue, cancel, restart recovery, event broker), `core/job_context.py`, `memory/scan_jobs.py` (table), `api/routers/jobs.py` (`GET /api/scans/{id}`, `/events`, `POST /cancel`), routers `scan`, `github`, `ci`, `remediation` on jobs, `memory/db.py::transaction()` and the end-of-scan commit in `workflows/fmea_pipeline.py`; `scan_store` and the scan counter removed. Defaults `FMEA_SCAN_WORKERS=2`, `FMEA_SCAN_QUEUE=20`, `FMEA_PR_CHECK_WORKERS=1`.
+**Not done / unverified:** the frontend still reads the first event's `job_id` only through the existing flow (no running-scans list, no reopen-progress view, no cancel button); no live-model or multi-process run; the job's final row is written just after, not inside, the end-of-scan transaction (see ADR-042 implementation notes). Two existing tests were adjusted because their precondition is gone by design: `tests/test_sarif.py::test_imports_are_not_used_up_when_the_scan_could_not_be_saved` (a scan that cannot be saved now fails loudly, imports stay pending) and `tests/test_fix_review.py` (no in-memory store to clear).
 
 ---
 

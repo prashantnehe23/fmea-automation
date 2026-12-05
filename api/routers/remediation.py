@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from fastapi.responses import StreamingResponse
 
 from agents.remediator import apply_and_rescan
-from api.schemas import RemediateRequest
+from api.schemas import RemediateRequest, WorkspaceIn
 import memory.db as db
 from core import auth, fix_proposal
 from core.actions import plan_actions
@@ -24,7 +24,8 @@ from api.sse import sse_event
 from core.llm_errors import scan_error_event
 from core.budget import BudgetReached
 from core.provider_block import ProviderBlocked
-from api.store import build_workspace, next_rem_id, remediation_store, scan_store
+from api.store import build_workspace, next_rem_id, remediation_store
+from memory import scan_jobs as job_store
 from core.models import FailureMode, RemediationPlan, RiskScore
 
 router = APIRouter()
@@ -41,16 +42,17 @@ async def submit_remediation(req: RemediateRequest):
       {"stage": "complete",    "remediation_id": N, "results": [...]}
       {"stage": "error",       "msg": "..."}   (event: error)
     """
-    if req.scan_id not in scan_store:
+    job = job_store.get(req.scan_id)                      # B-060: a scan is a job; its result is stored with it
+    if job is None or job["state"] != "completed" or not job["result"]:
         raise HTTPException(
             status_code=404,
             detail="Scan not found — run a scan first",
         )
-
-    stored = scan_store[req.scan_id]
-    result = stored["result"]
-    code   = stored["code"]
-    ws_in  = stored["workspace"]
+    if not job["source_text"]:
+        raise HTTPException(status_code=409, detail="The source code of this scan is no longer stored (source retention). Run the scan again.")
+    result = job["result"]
+    code   = job["source_text"]
+    ws_in  = WorkspaceIn(**job["workspace"]) if job["workspace"] else None
 
     async def generate():
         yield sse_event({"stage": "init", "msg": "Auto-remediation started"})
