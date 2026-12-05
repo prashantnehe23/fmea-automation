@@ -60,3 +60,8 @@ Phase 1 needs neither the spend ceiling (B-063) nor record/replay (B-073).
 - **PR gate:** only a deprecated primitive on a line inside the pull request's diff (with the check's existing three-line margin) fails the check; existing uses do not. It does not depend on the model budget.
 - **Vocabulary 0.2.0:** classes `Algorithm` and `CryptoAsset`; the standards table and the crypto-library table are inside `fmea.vocab.json`, so the existing digest and `VERSIONS.lock` test cover them.
 - **Two additions to the accepted lists (engineer-confirmed 2026-12-05):** a fifth standard status `approved-classical` (AES, SHA-2/3, KDFs: not quantum-broken and not deprecated; without it they would be mislabelled `legacy-classical`), and `NIST SP 800-131A` in the standards table, to cite the MD5/SHA-1/DES/3DES/RC4 deprecations, which none of the six listed standards covers.
+
+## Phase 2a built 2026-12-05 (engineer and anchor decisions)
+- The `crypto` stage runs after `root_cause` inside `progress.enter` and `agent_span`; the deterministic inventory stays at result assembly. The stage adds only `context` (the model pass) and `enrichment` (OSV) to `crypto_inventory`.
+- Context pass: at most 40 flagged assets, excerpts in `code_block`, answers as triples checked against the ontology and against the assets the scan produced; vocabulary 0.3.0 (`dataLifetime`, `exposure`, `securityRelevant`).
+- Enricher: OSV only (`api.osv.dev`, which aggregates GHSA and the Go vulnerability database); `govulncheck` is not used (it needs a Go toolchain and another host, and adds call-graph reachability, a separate item). One attempt, 5 s, degrade-not-block, `FMEA_OSV_LOOKUP=0` switches it off; the default is the single constant `core/osv.py::OSV_LOOKUP_DEFAULT`, pending the engineer.

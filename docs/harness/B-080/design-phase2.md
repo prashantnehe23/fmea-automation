@@ -1,4 +1,4 @@
-# B-080 phase 2 — design (ADR-038 "Phase 2"; awaiting anchor and engineer answers marked DECISION)
+# B-080 phase 2 — design (ADR-038 "Phase 2"; split into 2a/2b/2c approved by the anchor 2026-12-05; D1 OSV only approved, default pending the engineer; D4 API only; D6 and stubs approved; 2c blocked on the engineer)
 
 Phase 2 builds on the merged phase 1 (`core/crypto_scan.py`, `core/cbom.py`, vocabulary 0.2.0). B-063 (spend ceiling) and B-073 (replay) are on main. Proposed split into three PRs, in this order, each independently useful and testable.
 

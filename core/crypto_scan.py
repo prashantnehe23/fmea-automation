@@ -223,24 +223,36 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def _manifest_deps(path: str, text: str) -> tuple[str, list[tuple[str, int]]] | None:
-    """(ecosystem, [(dependency name, line)]) of a manifest, or None when the file is not a manifest or cannot be read."""
+_EXACT = re.compile(r"v?\d+(?:\.\d+){0,3}(?:[-+.\w]*)?")
+
+
+def _exact(version) -> str | None:
+    """A version that names one release (no range, wildcard or variable), without a leading v; else None."""
+    text = str(version or "").strip()
+    return text.lstrip("v") if text and _EXACT.fullmatch(text) and not re.search(r"[\^~<>*|,\[\]$]", text) else None
+
+
+def _manifest_deps(path: str, text: str) -> tuple[str, list[tuple[str, int, str | None]]] | None:
+    """(ecosystem, [(dependency name, line, exact version or None)]) of a manifest, or None when the file is not a
+    manifest or cannot be read. A range is not a version: it is None, and the dependency is listed as unpinned."""
     name = PurePosixPath(path).name.lower()
     lines = text.splitlines()
     if re.fullmatch(r"requirements.*\.txt", name):
-        return "pypi", [(m.group(1).lower().replace("_", "-"), n) for n, l in enumerate(lines, 1)
+        return "pypi", [(m.group(1).lower().replace("_", "-"), n, _exact(v.group(1)) if (v := re.search(r"===?\s*([^\s;,#]+)", l)) else None)
+                        for n, l in enumerate(lines, 1)
                         if (m := re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", l)) and not l.lstrip().startswith("-")]
     if name == "pyproject.toml":
         data = tomllib.loads(text)
-        names = [re.match(r"[A-Za-z0-9._-]+", d).group(0) for d in data.get("project", {}).get("dependencies", [])]
+        specs = list(data.get("project", {}).get("dependencies", []))
         for group in data.get("project", {}).get("optional-dependencies", {}).values():
-            names += [re.match(r"[A-Za-z0-9._-]+", d).group(0) for d in group]
-        names += [k for k in data.get("tool", {}).get("poetry", {}).get("dependencies", {}) if k != "python"]
-        return "pypi", [(n.lower().replace("_", "-"), _line_of(text, n)) for n in names]
+            specs += list(group)
+        out = [(re.match(r"[A-Za-z0-9._-]+", d).group(0), _exact(v.group(1)) if (v := re.search(r"===?\s*([^\s;,]+)", d)) else None) for d in specs]
+        out += [(k, _exact(v) if isinstance(v, str) else None) for k, v in data.get("tool", {}).get("poetry", {}).get("dependencies", {}).items() if k != "python"]
+        return "pypi", [(n.lower().replace("_", "-"), _line_of(text, n), v) for n, v in out]
     if name == "package.json":
         data = json.loads(text)
-        names = [k for section in ("dependencies", "devDependencies", "peerDependencies") for k in data.get(section, {})]
-        return "npm", [(n.lower(), _line_of(text, f'"{n}"')) for n in names]
+        return "npm", [(n.lower(), _line_of(text, f'"{n}"'), _exact(v) if isinstance(v, str) else None)
+                       for section in ("dependencies", "devDependencies", "peerDependencies") for n, v in data.get(section, {}).items()]
     if name == "pom.xml":
         root = _xml(text)
         if root is None:
@@ -250,20 +262,21 @@ def _manifest_deps(path: str, text: str) -> tuple[str, list[tuple[str, int]]] | 
             if _local(dep.tag) == "dependency":
                 parts = {_local(c.tag): (c.text or "").strip() for c in dep}
                 if parts.get("groupId") and parts.get("artifactId"):
-                    deps.append((f"{parts['groupId']}:{parts['artifactId']}".lower(), _line_of(text, parts["artifactId"])))
+                    deps.append((f"{parts['groupId']}:{parts['artifactId']}".lower(), _line_of(text, parts["artifactId"]), _exact(parts.get("version"))))
         return "maven", deps
     if name.startswith("build.gradle"):
-        return "maven", [(f"{m.group(1)}:{m.group(2)}".lower(), n) for n, l in enumerate(lines, 1)
-                         for m in re.finditer(r"""['"]([\w.-]+):([\w.-]+)(?::[^'"]*)?['"]""", l)]
+        return "maven", [(f"{m.group(1)}:{m.group(2)}".lower(), n, _exact(m.group(3)))
+                         for n, l in enumerate(lines, 1)
+                         for m in re.finditer(r"""['"]([\w.-]+):([\w.-]+)(?::([^'"]*))?['"]""", l)]
     if name.endswith(".csproj"):
         root = _xml(text)
         if root is None:
             return None
-        return "nuget", [(e.get("Include", "").lower(), _line_of(text, e.get("Include", ""))) for e in root.iter()
+        return "nuget", [(e.get("Include", "").lower(), _line_of(text, e.get("Include", "")), _exact(e.get("Version"))) for e in root.iter()
                          if _local(e.tag) == "PackageReference" and e.get("Include")]
     if name == "go.mod":
-        return "go", [(m.group(1).lower(), n) for n, l in enumerate(lines, 1)
-                      if (m := re.match(r"\s*(?:require\s+)?([A-Za-z0-9][\w./~-]*\.[\w./~-]+)\s+v\d", l))]
+        return "go", [(m.group(1).lower(), n, _exact(m.group(2))) for n, l in enumerate(lines, 1)
+                      if (m := re.match(r"\s*(?:require\s+)?([A-Za-z0-9][\w./~-]*\.[\w./~-]+)\s+(v\d\S*)", l))]
     return None
 
 
@@ -284,11 +297,11 @@ def _scan_manifests(files: dict[str, str], table: dict, assets: dict) -> list[st
             unreadable.append(path)
             continue
         ecosystem, deps = parsed
-        for dep, line in deps:
+        for dep, line, version in deps:
             if (ecosystem, dep) in known:
                 asset_id = _short(path, dep, "dependency")
                 assets.setdefault(asset_id, {"id": asset_id, "file": path, "line": line, "lines": [line], "symbol": "", "algorithm": None,
-                                             "purpose": None, "source": "dependency", "library": dep, "ecosystem": ecosystem,
+                                             "purpose": None, "source": "dependency", "library": dep, "ecosystem": ecosystem, "version": version,
                                              "status": None, "cites": []})
     return unreadable
 
@@ -356,18 +369,25 @@ def _drift(change: str, asset: dict, previous_algorithm: str | None = None) -> d
             "cites": asset["cites"], "title": title}
 
 
-def scan_for_pipeline(code: str, scope: dict | None, workspace_id: int | None, persist: bool) -> dict:
-    """The scan stage for `run_fmea`: split the scanned code, compare with the project's last stored inventory.
-    Never raises: a failure here must not break the scan."""
+def files_from_code(code: str, scope: dict | None) -> dict[str, str]:
+    """The scanned code split back into {path: text}, using the scope's examined paths."""
+    from core.chat import split_code_blob
+    known = [m["path"] for m in (scope or {}).get("manifest", []) if m.get("status") == "examined"] or None
+    return split_code_blob(code, known)
+
+
+def scan_for_pipeline(code: str, scope: dict | None, workspace_id: int | None, persist: bool, extra: dict | None = None) -> dict:
+    """The deterministic inventory for `run_fmea`'s result: split the scanned code, compare with the project's last stored
+    inventory. `extra` carries what the model-assisted `crypto` stage added (only its `context` and `enrichment` are taken;
+    they never change the assets). Never raises: a failure here must not break the scan."""
     try:
-        from core.chat import split_code_blob
-        known = [m["path"] for m in (scope or {}).get("manifest", []) if m.get("status") == "examined"] or None
         previous = None
         if persist and workspace_id:
             import memory.db as db
             snapshot = db.get_latest_snapshot(workspace_id)
             previous = ((snapshot or {}).get("findings") or {}).get("crypto_inventory")
-        return scan(split_code_blob(code, known), (scope or {}).get("secrets"), previous)
+        inventory = scan(files_from_code(code, scope), (scope or {}).get("secrets"), previous)
+        return {**inventory, **{k: v for k, v in (extra or {}).items() if k in ("context", "enrichment")}}
     except Exception:
         _log.warning("crypto scan failed", exc_info=True)
         return {"error": "The crypto inventory could not be built for this scan."}
