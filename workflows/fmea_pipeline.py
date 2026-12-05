@@ -17,7 +17,7 @@ from core.line_numbers import number_lines
 from core.batch_merge import merge_contexts, merge_failures, merge_linkage
 from core.llm import get_call_count, get_model_name, get_salvage_count, reset_call_count
 from core.providers import provider_for_model
-from core.findings import ensure_finding_ids
+from core.findings import ensure_finding_ids, finding_identity, match_finding_ids
 from core.models import ControlAssessment, FailureMode, RemediationPlan
 from core.sarif import _where, merge_by_place, merge_imported
 from core.priority import exploit_confirmed_from, guarded_severity, priority_for
@@ -166,7 +166,7 @@ def run_fmea(
     locked_names: list[str] = expected_names(locked)         # fixed findings and fix candidates may stay out (B-031)
     # Locked findings never take a new finding's place: they do not count against the cap (ADR-019)
     cap = None if max_failure_modes is None else max_failure_modes + len(locked_names)
-    locked_rpn: dict[str, dict] = {row["failure_mode"]: row for row in locked}
+    locked_rpn: dict[str, dict] = {row["finding_id"]: row for row in locked}      # by finding id: two findings may share a name (B-089)
 
     # ── Learning context injection ─────────────────────────────────────────────
     learning_ctx = get_learning_context(workspace)
@@ -273,6 +273,13 @@ def run_fmea(
         imported_summary = {"added": imported_summary["added"] - dropped, "merged": imported_summary["merged"] + dropped}
     domains = {rc.failure_mode: rc.primary for rc in root_causes if rc.primary != "unclassified"}
 
+    # Finding ids (B-061, B-089): each finding takes its registry row's id before scoring, so locked scores pair by id, not
+    # name, and a finding matched by its code quote takes the row's canonical name. An id a model wrote is never trusted.
+    fids = match_finding_ids(workspace_id or 0, [(f.failure_mode, finding_identity(f.evidence), "") for f in failures], locked)
+    for k, fid in enumerate(fids):
+        row = next((r for r in locked if r["finding_id"] == fid), None)
+        failures[k] = failures[k].model_copy(update={"finding_id": fid, **({"failure_mode": row["failure_mode"]} if row else {})})
+
     # Single batched actuary call — locked scenarios short-circuit (no LLM call)
     if on_progress: on_progress("actuary")
     with agent_span("actuary"):
@@ -310,20 +317,20 @@ def run_fmea(
     # adjustments on top of a locked score would break RPN determinism on rescan.
     # Locked scenarios were already validated on their first run; skip them here.
     for i, (risk, validation) in enumerate(zip(risks, validations)):
-        if failures[i].failure_mode in locked_rpn:
+        if failures[i].finding_id in locked_rpn:
             continue  # score is locked — validator cannot override it
         risks[i] = apply_validation(risk, validation)
 
     # ── Semantic deduplication: fix any LLM renames despite constraint ────────
     if locked and workspace_id:
-        claimed = {f.failure_mode for f in failures if f.failure_mode in locked_rpn}     # one finding, one result
+        claimed = {f.finding_id for f in failures if f.finding_id in locked_rpn}     # one finding, one result
         for i, (f, r) in enumerate(zip(failures, risks)):
-            if f.failure_mode not in locked_rpn:
+            if f.finding_id not in locked_rpn:
                 match = find_by_identity(f, locked) or find_matching_scenario(f.failure_mode, list(f.attack_chain), locked)
-                if match and match["failure_mode"] not in claimed:
+                if match and match["finding_id"] not in claimed:
                     canonical = match["failure_mode"]
-                    claimed.add(canonical)
-                    failures[i] = f.model_copy(update={"failure_mode": canonical})
+                    claimed.add(match["finding_id"])
+                    failures[i] = f.model_copy(update={"failure_mode": canonical, "finding_id": match["finding_id"]})
                     m_s, m_o, m_d = match["severity"], match["occurrence"], match["detection"]
                     priority, reason = priority_for(m_s, m_o, m_d)
                     risks[i] = r.model_copy(update={
@@ -351,7 +358,7 @@ def run_fmea(
     # (an id a model wrote into its answer is never trusted: ids are blanked first)
     per_finding = {"failures": failures, "controls": controls, "risks": risks, "root_causes": root_causes,
                    "remediations": remediations, "validations": validations, "scenario_linkage": scenario_linkage}
-    for items in [v for k, v in per_finding.items() if k != "scenario_linkage"] + [scenario_linkage.explanations]:
+    for items in [v for k, v in per_finding.items() if k not in ("failures", "scenario_linkage")] + [scenario_linkage.explanations]:
         for item in items:
             item.finding_id = ""
     ensure_finding_ids(workspace_id or 0, per_finding, locked)

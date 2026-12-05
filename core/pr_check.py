@@ -137,7 +137,7 @@ def run_pr_check(owner: str, repo: str, head_sha: str, pr_number: int | None = N
         out = _result("pass", message, budget_usd=limit, notices=[message])
         out["comment_markdown"] = _comment(out)
         return out
-    states = {r["failure_mode"]: r.get("state", "confirmed") for r in baseline}
+    states = {r["finding_id"]: r.get("state", "confirmed") for r in baseline}          # by finding id (B-089)
     snapshot = db.get_latest_snapshot(project["workspace_id"])
     known = ((snapshot or {}).get("findings") or {}).get("failures") or []
     with _active_lock:
@@ -196,12 +196,12 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
         out["comment_markdown"] = _comment(out)
         return out
 
-    risks = {r.failure_mode: r for r in result["risks"]}
-    by_name = {f.failure_mode: f for f in result["failures"]}
-    new_names = [n for n in result["new_scenarios"] if n in by_name and not _known_elsewhere(by_name[n], known)]
-    regressed_names = [n for n in by_name if states.get(n) == "fixed"]
-    candidates_new = [_finding(by_name[n], risks[n], owner, repo, head_sha) for n in new_names if n in by_name and n in risks]
-    candidates_regressed = [_finding(by_name[n], risks[n], owner, repo, head_sha) for n in regressed_names if n in risks]
+    risks = {r.finding_id: r for r in result["risks"]}
+    by_id = {f.finding_id: f for f in result["failures"]}
+    new_ids = [i for i in by_id if i not in states and not _known_elsewhere(by_id[i], known)]
+    regressed_ids = [i for i in by_id if states.get(i) == "fixed"]
+    candidates_new = [_finding(by_id[i], risks[i], owner, repo, head_sha) for i in new_ids if i in risks]
+    candidates_regressed = [_finding(by_id[i], risks[i], owner, repo, head_sha) for i in regressed_ids if i in risks]
     # A model reads the whole head and finds things the baseline run did not mention under that name. Only
     # findings in code this pull request touched are the pull request's: the rest are counted, not reported.
     out["new"] = [i for i in candidates_new if _in_diff(i, changes)]

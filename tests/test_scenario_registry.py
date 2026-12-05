@@ -195,15 +195,16 @@ class TestActuaryShortCircuit(unittest.TestCase):
         from agents.actuary import score_all_failures
         from core.models import ControlAssessment, SystemContext
 
-        failures = [_make_failure("SQL Injection"), _make_failure("CSRF Attack")]
+        failures = [_make_failure("SQL Injection").model_copy(update={"finding_id": "f_" + "1" * 16}),
+                    _make_failure("CSRF Attack").model_copy(update={"finding_id": "f_" + "2" * 16})]
         controls = [
             ControlAssessment(failure_mode="SQL Injection", controls={}, control_maturity="low", gaps=[]),
             ControlAssessment(failure_mode="CSRF Attack", controls={}, control_maturity="low", gaps=[]),
         ]
         context = SystemContext(tiering={}, attack_surfaces=[], failure_domains=[])
         locked_rpn = {
-            "SQL Injection": {"severity": 8, "occurrence": 7, "detection": 6},
-            "CSRF Attack": {"severity": 6, "occurrence": 5, "detection": 4},
+            "f_" + "1" * 16: {"severity": 8, "occurrence": 7, "detection": 6},
+            "f_" + "2" * 16: {"severity": 6, "occurrence": 5, "detection": 4},
         }
 
         with patch("agents.actuary.call_llm") as mock_llm:
@@ -220,13 +221,13 @@ class TestActuaryShortCircuit(unittest.TestCase):
         from agents.actuary import score_all_failures, extract_json_text
         from core.models import ControlAssessment, SystemContext
 
-        failures = [_make_failure("SQL Injection"), _make_failure("New Scenario")]
+        failures = [_make_failure("SQL Injection").model_copy(update={"finding_id": "f_" + "1" * 16}), _make_failure("New Scenario")]
         controls = [
             ControlAssessment(failure_mode="SQL Injection", controls={}, control_maturity="low", gaps=[]),
             ControlAssessment(failure_mode="New Scenario", controls={}, control_maturity="low", gaps=[]),
         ]
         context = SystemContext(tiering={}, attack_surfaces=[], failure_domains=[])
-        locked_rpn = {"SQL Injection": {"severity": 8, "occurrence": 7, "detection": 6}}
+        locked_rpn = {"f_" + "1" * 16: {"severity": 8, "occurrence": 7, "detection": 6}}
 
         llm_response = '[{"failure_mode":"New Scenario","severity":5,"occurrence":4,"detection":3,"severity_rationale":"test","occurrence_rationale":"test","detection_rationale":"test"}]'
 

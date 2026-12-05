@@ -58,6 +58,7 @@ From `docs/SYSTEM-DESIGN-REVIEW-2026-11.md` (gaps G1-G12, evidence and reasons t
 | 2 | B-059 | Pre-pilot proof run: close every open live criterion (G10) | P0 | no | B-058, keys and a budget | M |
 | 3 | B-063 | Spend ceiling on every scan type (G8) | P1 | no | none | S |
 | 4 | B-061 | Stable finding id across API, UI and child records (G2) | P1 | **yes** | B-031 | M |
+| 4a | B-089 | Finish id keying in the PR check and the actuary — *added 2026-12-05, engineer-approved P1*; lands before B-016, B-049 and B-011 | P1 | no (ADR-041) | B-061 | S |
 | 5 | B-060 | Scans as durable jobs with one id and a bounded queue (G1) | P1 | **yes** | B-061 | M |
 | 6 | B-062 | Versioned migrations, backup, restore and upgrade runbook (G3) | P1 | no | B-058 | S-M |
 | 7 | B-064 | Project membership and project-scoped access (G6) | P1 | ADR-027 amendment | B-060 | M |
@@ -522,7 +523,23 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [x] SARIF export carries `finding_id` on every result (test, ADR-041 correction B)
 - [x] The state route and the score-adjustment route accept only ids; `finding_uri_token` is the one function B-087 imports (tests)
 
-**Done 2026-12-05 (design: [ADR-041](decisions/ADR-041-stable-finding-id.md); plan and report in `docs/harness/B-061/`):** `finding_id` (`f_` + 16 hex) minted once per finding and stored on its registry row; `core/findings.py` holds the one place it is made (`finding_id_for`), matched (`match_finding_ids`, `ensure_finding_ids`) and exposed for `fmea:` URIs (`finding_uri_token`, B-087). On every finding and child model; the scan pipeline stamps it after names are final; stored snapshots and cached results get ids on read. `scenarios` rebuilt once (UNIQUE per id, not name) with `adjustments`, `finding_events`, `chat_proposals` linked by id. Fix, decision, state and score-adjustment routes take `finding_id` only (a name is 422); chat proposals, SARIF export (`properties.finding_id`, `partialFingerprints["findingId/v1"]`) and the frontend use ids. Tests: `tests/test_finding_id.py`, `tests/test_b061_stable_finding_id.py`, `frontend/src/__tests__/findingId.test.js`; existing tests updated where they sent names. **Not done:** the PR check (`core/pr_check.py`) still compares findings by name; locked scores of two findings that share a name are shared (the actuary looks them up by name); the chat model sees names (it must pass `finding_id` only when two share one); the rebuild was tested on hand-built old-schema databases, not a real install; not checked in a browser; the independent fresh-subagent review was not run (self-review only).
+**Done 2026-12-05 (design: [ADR-041](decisions/ADR-041-stable-finding-id.md); plan and report in `docs/harness/B-061/`):** `finding_id` (`f_` + 16 hex) minted once per finding and stored on its registry row; `core/findings.py` holds the one place it is made (`finding_id_for`), matched (`match_finding_ids`, `ensure_finding_ids`) and exposed for `fmea:` URIs (`finding_uri_token`, B-087). On every finding and child model; the scan pipeline stamps it after names are final; stored snapshots and cached results get ids on read. `scenarios` rebuilt once (UNIQUE per id, not name) with `adjustments`, `finding_events`, `chat_proposals` linked by id. Fix, decision, state and score-adjustment routes take `finding_id` only (a name is 422); chat proposals, SARIF export (`properties.finding_id`, `partialFingerprints["findingId/v1"]`) and the frontend use ids. Tests: `tests/test_finding_id.py`, `tests/test_b061_stable_finding_id.py`, `frontend/src/__tests__/findingId.test.js`; existing tests updated where they sent names. **Not done:** the PR check (`core/pr_check.py`) pairing and the actuary's locked-score lookup were still by name: done in B-089; the chat model sees names (it must pass `finding_id` only when two share one); the rebuild was tested on hand-built old-schema databases, not a real install; not checked in a browser; the independent fresh-subagent review was not run (self-review only).
+
+---
+
+### B-089 · Finish id keying in the PR check and the actuary `[x]` DONE 2026-12-05 — P1 — *covered by ADR-041*
+
+**Why:** B-061 left two places keyed by finding name. In `core/pr_check.py`, baseline lifecycle states are paired by `failure_mode`, so two same-name findings can show each other's state on a pull request. The actuary's locked S/O/D lookup is also by name, so a second same-name finding inherits the first one's locked scores.
+
+**Scope:** pair by `finding_id` in both places. Names stay display text. No ADR is needed (covered by ADR-041).
+
+**Acceptance criteria:**
+- [x] Two same-name findings with different lifecycle states each show their own state in the PR check output (test)
+- [x] Two same-name findings keep their own locked S/O/D through a rescan (test)
+- [x] No remaining name-keyed pairing of findings in `core/pr_check.py` or `agents/actuary.py` (test or grep-based check, stated in the report)
+- [x] Full suite and CI green; report in `docs/harness/B-089/`
+
+**Done 2026-12-05 (report in `docs/harness/B-089/`):** the pipeline gives each finding its registry row's id (and canonical name) before scoring; `score_all_failures` takes `locked_rpn` keyed by finding id; the pipeline's locked, claimed and new checks and `core/pr_check.py` (baseline states, risks, new and regressed findings) use ids. Tests: `tests/test_b089_id_keying.py`; the two test fakes and two actuary tests that keyed locked scores by name now key by id. **Not done:** `_known_elsewhere` in the PR check still compares names by word overlap, as a rename heuristic, not as pairing; the saboteur prompt and the chat model still see names.
 
 ---
 

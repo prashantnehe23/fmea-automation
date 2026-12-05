@@ -48,7 +48,7 @@ class PrHarness(Harness):
         from core.models import RiskScore
         out = []
         for f in failures:
-            row = (locked_rpn or {}).get(f.failure_mode)
+            row = (locked_rpn or {}).get(f.finding_id)
             s, o, d = (row["severity"], row["occurrence"], row["detection"]) if row else self.scores.get(f.failure_mode, (6, 5, 5))
             out.append(RiskScore(failure_mode=f.failure_mode, severity=s, occurrence=o, detection=d, rpn=s * o * d,
                                  priority="High", justification="j", severity_rationale="", occurrence_rationale="",
