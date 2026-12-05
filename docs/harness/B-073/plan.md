@@ -1,0 +1,11 @@
+# B-073 plan
+- [ ] T1 `core/llm_replay.py` + hook in `_create`/`_get_client`; tests `tests/test_b073_record_replay.py`:
+  - zero network + same findings/text (network blocked) -> test_replay_same_output_network_blocked
+  - changed prompt names stage, no live call -> test_changed_prompt_fails_naming_stage
+  - order/parallel -> test_replay_order_and_parallel_independent
+  - tokens/spend equal -> test_usage_and_spend_equal
+  - simulated latency -> test_replay_duration_follows_scale
+  - no key/prompt/source in file -> test_recording_has_no_secret_prompt_or_key
+  - live unchanged -> test_live_mode_unchanged
+- [ ] T2 pin file + fetch script; test with mocked download
+- [ ] T3 BACKLOG, report, LOG

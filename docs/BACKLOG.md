@@ -735,12 +735,13 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 **Acceptance criteria:**
 - [x] ADR accepted (ADR-036, 2026-12-04)
-- [ ] Replaying the recorded scan makes zero network calls and gives the same findings as the recorded run (test with the network blocked)
-- [ ] A changed prompt in replay mode fails with an error naming the stage and makes no live call (test)
-- [ ] Replay is correct with calls issued in a different order and in parallel (test)
-- [ ] Token usage and spend of a replayed scan equal the recorded run (test)
-- [ ] With simulated latency set, the replay's duration follows the recorded durations at the chosen scale (test)
-- [ ] A recording file contains no API key, no prompt text and no source code (test with planted secrets)
+- [x] Replaying the recorded scan makes zero network calls and gives the same findings as the recorded run (test with the network blocked) — `tests/test_b073_record_replay.py::test_replay_same_output_network_blocked`
+- [x] A changed prompt in replay mode fails with an error naming the stage and makes no live call (test) — `tests/test_b073_record_replay.py::test_changed_prompt_fails_naming_stage`
+- [x] Replay is correct with calls issued in a different order and in parallel (test) — `tests/test_b073_record_replay.py::test_replay_order_and_parallel_independent`
+- [x] Token usage and spend of a replayed scan equal the recorded run (test) — `tests/test_b073_record_replay.py::test_usage_and_spend_equal`
+- [x] With simulated latency set, the replay's duration follows the recorded durations at the chosen scale (test) — `tests/test_b073_record_replay.py::test_replay_duration_follows_scale`
+- [x] A recording file contains no API key, no prompt text and no source code (test with planted secrets) — `tests/test_b073_record_replay.py::test_recording_has_no_secret_prompt_or_key`
+- [ ] **Still open (needs a person with live keys, ADR-036 point 8):** make the one paid recording of `FiloSottile/age` at the pinned SHA (`benchmarks/recordings/PINNED.json`, fetched by `scripts/fetch_pinned_repo.py`, test `test_fetch_pinned_repo_uses_pinned_sha`) and check the SHA against `scan_sources`. The criteria above are proven on recordings made through record mode against a fake provider. Code: `core/llm_replay.py`, hook in `core/llm.py::_create` (B-073). Fault injection (ADR point 9) is left to B-070.
 
 ---
 
