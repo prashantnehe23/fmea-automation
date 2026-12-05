@@ -1,6 +1,6 @@
 # ADR-040: The FMEA Ontology as Code (shared schema, gated identity, layered sources of truth)
 
-**Status:** Draft (for the engineer's approval)  **Date:** 2026-12-05  **Backlog:** B-087, B-088 (amends ADR-037, ADR-038, ADR-039)
+**Status:** Accepted (engineer, 2026-12-05)  **Date:** 2026-12-05  **Backlog:** B-087, B-088 (amends ADR-037, ADR-038, ADR-039)
 
 ## Context
 

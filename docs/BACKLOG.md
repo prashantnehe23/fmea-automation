@@ -87,7 +87,7 @@ Suggested order for B-079..B-088 (details in the "Proposed 2026-12-05" section a
 
 | Order | Item | Title | Priority | ADR first | Depends on |
 |---|---|---|---|---|---|
-| 1 | B-087 | FMEA ontology as code + triple/Turtle export of the registry | P1 | **yes** (ADR-040) | B-061, B-058 |
+| 1 | B-087 — *approved 2026-12-05* | FMEA ontology as code + triple/Turtle export of the registry | P1 | ADR-040 Accepted 2026-12-05 | B-061, B-058 |
 | 2 | B-080 | Crypto inventory and PQC readiness scan phase | P1 | **yes** (ADR-038) | B-087 |
 | 3 | B-088 | Identity and catalog layer: gated URIs + customer asset inventory import | P1 | **yes** (ADR-040) | B-087, B-061 |
 | 4 | B-079 | Exploit-chain composition across findings (linker) + real-repo eval fixtures | P1 | **yes** (ADR-037) | B-087, B-046 |
@@ -1902,19 +1902,21 @@ This is different from the existing scenario registry (which deduplicates within
 
 Four clusters. Cluster D is new: the ontology and identity foundation from the 2026-12-05 review of ontology-driven knowledge graphs (Netflix scale approach), which clusters A and C now depend on. All items are product-general; the widely-used OSS project scanned during development appears only as a reference fixture.
 
-### B-087 · FMEA ontology as code + triple/Turtle export of the registry `[ ]` PROPOSED — P1, ADR first (ADR-040)
+### B-087 · FMEA ontology as code + triple/Turtle export of the registry `[ ]` APPROVED 2026-12-05 — P1, *ADR-040 Accepted 2026-12-05, ready to build*
 
 **Why:** the scan-time world (components, findings, chains) and the planned live tier (events, cases, incidents) do not share a schema or entity identity; B-083's event-to-code join would recreate the "same thing called application, service or cluster" problem. An ontology as code (versioned, PR-reviewed, validated by tests) is the shared, machine-readable agreement; triple/Turtle exports make results deterministic and diffable.
 
 **Scope:** per ADR-040: `docs/ontology/` with the `fmea:` vocabulary (types Project, Workspace, Component, CodeLocation, TrustBoundary, DataStore, Secret, Finding, Chain, Detection, TelemetryEvent, Incident, Remediation, Evidence; predicates with controlled vocabularies including the ADR-037 preconditions/effects and the ADR-016 root-cause domains); concepts (TBox) vs instances (ABox) separation; validation constraints as tests in CI; triple + Turtle + JSON-LD export of findings, chains and scans; documented mappings to SARIF (ADR-028), CBOM (B-080), OCSF (B-081).
 
 **Acceptance criteria:**
-- [ ] ADR-040 accepted before implementation
+- [x] ADR-040 accepted before implementation (engineer, 2026-12-05)
 - [ ] Ontology versioned as code; changes only via PR with validation tests green (B-058 CI)
 - [ ] Registry export: every finding/chain exports as triples + Turtle; identical rescans produce byte-identical Turtle (determinism test)
 - [ ] Adding a root-cause domain (ADR-016) changes no instance records (test)
 - [ ] Validation rejects a triple violating the type system (negative test)
 - [ ] Report in `docs/harness/B-087/`
+
+**Delivery split (engineer, 2026-12-05):** B-087 starts now in parallel with B-061. Part 1 (now): `docs/ontology/` vocabulary, TBox/ABox split, validation tests, triple/Turtle/JSON-LD serializer over a finding-URI function. Part 2 (after B-061 lands): finding URIs from the B-061 stable `finding_id`, then the determinism and export criteria on real registry data.
 
 ### B-088 · Identity and catalog layer: gated URIs + customer asset inventory import `[ ]` PROPOSED — P1, ADR first (ADR-040) — prerequisite for B-083
 
