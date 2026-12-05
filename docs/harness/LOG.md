@@ -43,3 +43,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-089 | Build / Verify | Pipeline, actuary and PR check pair by finding_id; 4 new tests; self-review only |
 | 2026-12-05 | B-080 phase 1 | Design / Build / Verify / Release prep | Deterministic crypto inventory, drift, CBOM (CycloneDX 1.6, schema-checked), vocabulary 0.2.0, PR gate; 1071 passed; phase 2 open; self-review only |
 | 2026-12-05 | B-073 | Design / Build / Verify | Record/replay at _create, 8 tests; real pinned recording still open (needs live keys); self-review only |
+| 2026-12-05 | B-070 | Design / Build / Verify | Retry + timeout policy at _create, fault injection, replay-miss fails stage; 10 tests; self-review only |

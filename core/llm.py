@@ -16,8 +16,10 @@ import contextvars
 import json
 import logging
 import os
+import random
 import re
 import threading
+import time
 
 import openai
 
@@ -45,10 +47,10 @@ def get_model_name() -> str:
 # in one executor thread, so scans never mix; work handed on with asyncio.to_thread or contextvars.copy_context()
 # keeps adding to the same scan's counters.
 class _Usage:
-    __slots__ = ("calls", "prompt", "completion", "salvaged")
+    __slots__ = ("calls", "prompt", "completion", "salvaged", "retries")
 
     def __init__(self) -> None:
-        self.calls = self.prompt = self.completion = self.salvaged = 0
+        self.calls = self.prompt = self.completion = self.salvaged = self.retries = 0
 
 
 _usage_var: contextvars.ContextVar[_Usage | None] = contextvars.ContextVar("fmea_scan_usage", default=None)
@@ -63,10 +65,11 @@ def _current_usage() -> _Usage:
     return usage
 
 
-def _add_usage(calls: int = 0, prompt: int = 0, completion: int = 0) -> None:
+def _add_usage(calls: int = 0, prompt: int = 0, completion: int = 0, retries: int = 0) -> None:
     usage = _current_usage()
     with _usage_lock:
         usage.calls += calls
+        usage.retries += retries
         usage.prompt += prompt
         usage.completion += completion
     if prompt or completion:
@@ -80,12 +83,50 @@ def _refuses_temperature(exc: Exception) -> bool:
     return isinstance(exc, openai.BadRequestError) and "temperature" in str(exc).lower() and "unsupported" in str(exc).lower()
 
 
+class LLMCallFailed(RuntimeError):
+    """A model call kept failing with a transient error (B-070); the last provider error is the cause."""
+
+
+def request_timeout() -> float:
+    return float(os.environ.get("FMEA_LLM_TIMEOUT_S", "300"))      # seconds per request; long replies from reasoning models are slow
+
+
+def _transient(exc: Exception) -> bool:
+    """Rate limits, timeouts, connection failures and 5xx are worth another try; everything else is final."""
+    return isinstance(exc, (openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError)) \
+        or (isinstance(exc, openai.APIStatusError) and exc.status_code >= 500)
+
+
 def _create(client, provider_id: str, **kw):
-    """The provider call. A policy block becomes ProviderBlocked and is never retried (B-040). A model that refuses a
+    """The provider call with the retry policy (B-070): up to FMEA_LLM_MAX_ATTEMPTS (default 4) tries with exponential
+    backoff and jitter (FMEA_LLM_BACKOFF_S, default 2) for transient errors only. Each failed try is counted as a call
+    and written to telemetry as '<stage>:retry'. Blocks, authentication, budget and replay misses are never retried."""
+    attempts = max(1, int(os.environ.get("FMEA_LLM_MAX_ATTEMPTS", "4")))
+    for attempt in range(1, attempts + 1):
+        try:
+            return _attempt(client, provider_id, **kw)
+        except Exception as exc:
+            if not _transient(exc):
+                raise
+            _add_usage(calls=1, retries=1)
+            stage = current_stage()
+            from core.telemetry import record_retry
+            record_retry(stage, f"attempt {attempt}: {type(exc).__name__}: {exc}")
+            if attempt == attempts:
+                raise LLMCallFailed(f"Model call in stage '{stage or 'unknown'}' failed after {attempts} attempts: "
+                                    f"{type(exc).__name__}") from exc
+            base = float(os.environ.get("FMEA_LLM_BACKOFF_S", "2"))
+            time.sleep(base * 2 ** (attempt - 1) * (0.5 + random.random()))
+
+
+def _attempt(client, provider_id: str, **kw):
+    """One try at the provider call. A policy block becomes ProviderBlocked and is never retried (B-040). A model that refuses a
     temperature is called again without one, and not asked again."""
     if kw.get("model") in _no_temperature:
         kw.pop("temperature", None)
     try:
+        if llm_replay.mode() != "live":
+            llm_replay.inject_fault(provider_id, kw.get("model", ""))      # B-070: faults reach the retry policy above
         if llm_replay.mode() == "replay":                                    # B-073: answered from a recording, never live
             return llm_replay.replay_call(provider_id, kw)
         if llm_replay.mode() == "record":
@@ -95,7 +136,7 @@ def _create(client, provider_id: str, **kw):
         if "temperature" in kw and _refuses_temperature(exc):
             _no_temperature.add(kw.get("model", ""))
             kw.pop("temperature")
-            return _create(client, provider_id, **kw)
+            return _attempt(client, provider_id, **kw)
         if is_provider_block(exc):
             raise ProviderBlocked(provider_id, kw.get("model", ""), current_stage()) from None
         raise
@@ -130,7 +171,9 @@ def _get_client(provider_id: str) -> openai.OpenAI:
         )
     cached = _clients.get(provider_id)
     if cached is None or cached[0] != (api_key, endpoint):
-        cached = ((api_key, endpoint), openai.OpenAI(api_key=api_key, base_url=endpoint))
+        client = openai.OpenAI(api_key=api_key, base_url=endpoint)
+        client.timeout, client.max_retries = request_timeout(), 0         # B-070: one retry policy, ours (see _create)
+        cached = ((api_key, endpoint), client)
         _clients[provider_id] = cached
     return cached[1]
 
@@ -148,6 +191,10 @@ def reset_call_count() -> None:
 def get_call_count() -> int:
     """Return the number of LLM calls made since the last reset."""
     return _current_usage().calls
+
+
+def get_retry_count() -> int:
+    return _current_usage().retries
 
 
 def get_salvage_count() -> int:
