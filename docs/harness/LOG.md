@@ -64,3 +64,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-064 | Design | ADR-027 amendment (Draft) written and sent to the anchor; no code until accepted |
 | 2026-12-05 | B-088 | Design / Build / Verify | gated catalog, inventory import (CSV, JSON), resolve, degree cap 25, vocabulary 0.5.0; per-portfolio scope; migration conversion pending B-062 |
 | 2026-12-05 | B-064 | Build / Verify | ADR-027 amendment accepted; project membership, central route scope check, body-scoped checks, token and stored-credential repository lists, migration 5; 49 matrix and behaviour tests; self-review only |
+| 2026-12-05 | B-093 93a | Design / Build / Verify | business context redacted at WorkspaceContext construction and on chat read; chat decision titles framed as data; G-5 and G-6 closed; 93b waits for ADR-029 amendment |
