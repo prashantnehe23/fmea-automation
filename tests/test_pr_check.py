@@ -314,6 +314,8 @@ def test_project_configuration_is_validated_and_limited_to_security_roles(ph, ap
     api.post("/api/users", json={"username": "dana", "password": "correct-horse-battery", "role": "developer"})
     dev = TestClient(app, headers=CSRF)
     dev.post("/api/auth/login", json={"username": "dana", "password": "correct-horse-battery"})
+    from membership import grant
+    grant(api, pid, "dana")                                       # B-064: a new user sees no project until added
     assert dev.put(f"/api/projects/{pid}/pr-check", json={"enabled": False}).status_code == 403
     assert dev.get(f"/api/projects/{pid}/pr-check").status_code == 200
 

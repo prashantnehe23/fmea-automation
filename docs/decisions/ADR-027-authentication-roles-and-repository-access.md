@@ -38,3 +38,59 @@ A hosted identity service as the only option (adds a third party for self-hosted
 - **Repository credentials are stored per GitHub owner, not per workspace.** A fine-grained token belongs to one user or organisation, and one install serves one organisation (ADR-026), so the owner is the natural key. The owner `*` is a deliberate catch-all for classic tokens and must be typed explicitly.
 - **Scan access equals read access to everything the token reaches.** Anyone with the scan role can scan any repository URL the stored token can read; its code goes to the model provider and the findings are visible to the install. Mitigations built: the catch-all must be explicit and the UI warns that it is wider, every scan that uses a stored token is audited (`scan_with_stored_token`, user and repository), and only administrators manage tokens. Not built: an allowed-repository list per credential (follow-up if a customer needs it).
 - The token is attached only to requests to `api.github.com`, is stripped on redirects to another scheme or host, is validated as printable ASCII on save, and never appears in errors (non-HTTP failures are replaced by a generic message).
+
+## Amendment for B-064: project membership and project-scoped access (**Accepted**, engineer, 2026-12-05, as drafted; answers under Decided)
+
+### Context
+The first amendment above left workspace membership organisation-wide: every signed-in user can read every project, and roles limit actions, not visibility. Several teams in one install would see each other's code and findings, and could ask for fixes on any scan id. A stored repository token (B-043) reaches every repository of its owner for anyone who may scan; a CI token (`api_tokens.scope_repo`) is limited to a single repository or none. Project-scoped routes identify the project in different ways: `project_id` (`/api/projects/{id}/…`), `workspace_id` (path or request body: chat, scoring, findings, telemetry, eval, sources), a scan job id (B-060), a chat proposal id, a remediation id. A workspace is linked to a project only by the names (portfolio name, project name).
+
+### Proposed decision
+1. **Membership.** New table `project_members(project_id, user_id, role)`, role `owner | member | viewer`, one row per user per project (migration 4 in `memory/db.py::MIGRATIONS`, B-062). **Administrators are implicitly members of every project** (no rows) and manage everything.
+2. **Effective permission = the organisation role AND the project role.** The organisation role still decides what kind of action a person may take (ADR-027 item 4); the project role can only narrow it for that project: `viewer` = `read` only; `member` = whatever the organisation role allows; `owner` = member, plus manages the project's members. An organisation `viewer` who owns a project still cannot scan. The creator of a project becomes its `owner`.
+3. **A non-member gets 404, never 403,** on every project-scoped route (scans, findings, sources, fixes, chat, telemetry, eval, adjustments, SARIF, PR-check and crypto/CBOM routes, scan jobs), so the existence of another team's project is not revealed. A member whose project role is too low gets 403 (they already know it exists).
+4. **Lists are filtered, not refused:** `GET /api/portfolios`, `/api/workspace`, and any aggregate across projects (dashboards, telemetry summaries) include only projects the person may see. A portfolio is shown to a person when they can see at least one project in it, or when it has no project yet.
+5. **Project resolution.** One explicit link, `workspaces.project_id` (migration 4, backfilled from the current portfolio-name and project-name join; set when a scan creates or finds its workspace). One function `core/access.py::project_role(user, project_id)` answers membership; `project_of_workspace`, `project_of_job` and `project_of_proposal` resolve the rest. A workspace with no project (an ad-hoc pasted scan) and a job without one is visible to its creator and to administrators only.
+6. **Enforcement is central and enumerated.** A second table next to `api/policy.py::POLICY` (`PROJECT_SCOPE`) names, for every route, how its project is found (`project_id`, `workspace_id`, `scan_id`, `proposal_id`, `body.workspace_id`, … or `org-wide`). The app-wide `enforce` dependency checks path-parameter routes before the handler runs; routes whose project id is in the request body call `access.require(request, workspace_id, need)` as the first line of the handler. **A test enumerates `app.routes` and fails when a route is in neither table**, and a policy-matrix test drives every scoped route as member, viewer, non-member and administrator and expects 2xx/403/404/2xx. The scan-job visibility function `can_view_job` (B-060) becomes a call to the same resolver.
+7. **Tokens.** CI tokens: `api_tokens.scope_repo` becomes `scope_repos` (a list of `owner/repo`, `owner/*` allowed; migration 4 copies the old single value into a one-item list; empty list = any repository, as today, and the UI says so). A PR check or scan of a repository outside the list is refused with the existing plain message. **Stored repository credentials (B-043):** each owner entry may carry an allow-list of repositories; a scan, preview or PR check of a repository outside it does not use the token (it falls back to public access and fails with a plain message if the repository is private). A token without a list keeps today's behaviour and the UI keeps warning that it reaches everything of its owner.
+8. **Migration.** Every existing user becomes a `member` of every existing project (nothing disappears on upgrade; criterion 3 of B-064); existing workspaces are linked to their project by name; unlinked ones stay administrator-only. **New users get no membership** until an owner or administrator adds them (no access by default; administrators see all). Single-sign-on users arrive the same way.
+9. **Membership API (no UI in B-064):** `GET/PUT/DELETE /api/projects/{id}/members[/{user_id}]` for the project's owners and administrators; every change is written to `audit_events` (`project_member_added`, `…_changed`, `…_removed`). A project must keep at least one owner or administrator-only ownership; the last owner cannot be removed by another owner.
+10. **Remediation results** (`remediation_store`, in memory) are stored with their workspace and creator so `GET /api/remediate/{id}` can apply the same check.
+
+### Alternatives considered
+- **Organisation-wide visibility (today).** Simplest; unacceptable once more than one team shares an install.
+- **Membership at portfolio level.** Fewer rows, but a portfolio mixes teams in practice (ADR-002) and the unit of code and findings is the project.
+- **Roles per project replacing the organisation roles.** One concept instead of two, but loses the install-wide `admin` and `settings`/`users` split and duplicates every role matrix per project.
+- **Check each route by hand in its handler.** The pattern ADR-027 already rejects: it drifts; hence the enumerating test.
+- **403 for non-members.** Easier to debug, but reveals which projects exist.
+- **Postgres row-level security.** Not available on SQLite (ADR-001).
+
+### Consequences
+- Every project-scoped route gains a check; the policy-matrix test is the safety net. Cost per request: one indexed lookup.
+- The UI shows fewer projects to non-admins; an install upgraded from an earlier release shows the same as before until memberships are narrowed (migration 8).
+- **Members screen, "who can see this project" and token allow-list editing are not in this item** (API only); proposed as a UI follow-up.
+- Existing in-flight sessions keep working; nothing is signed out.
+- `risk_manager` and `viewer` organisation roles lose install-wide reading unless added to projects (see question 3).
+
+### Questions for the engineer
+1. Roles as in item 2 (`viewer` read-only, `member` = organisation role, `owner` also manages members)? 
+2. New users get **no access until added** (item 8)? Alternative: a setting "new users join every project".
+3. Should the organisation roles `risk_manager` and `viewer` (executives) keep **install-wide read access** to every project, with membership only restricting people who act on projects? Or do they, too, see only their projects (proposed)?
+4. Stored repository token: is a per-token **allow-list** enough (item 7), or must a stored token only be used for the repository linked to the project the scan runs in?
+5. Non-members get **404** everywhere (item 3)?
+6. A workspace with no project link visible to its creator and administrators only (item 5): acceptable?
+
+### Decided (engineer, 2026-12-05)
+1. **Roles** `owner | member | viewer`; the effective permission is the **lower** of the organisation role and the project role.
+2. **New users get no access** until an administrator or owner adds them; there is no "join every project" setting.
+3. **`risk_manager` and `viewer` see only their own projects**; no install-wide read.
+4. **A stored repository token is used only for its owner's repository allow-list**; a repository outside the list is refused with a plain message (a token saved without a list keeps reaching everything of its owner, and the settings screen keeps saying so).
+5. **Non-members get 404 everywhere.**
+6. **A workspace with no project is visible to its creator and administrators only.**
+Every route is in `api/policy.py::PROJECT_SCOPE`; a test fails when one is missing. The membership screen is out of scope (not a backlog item yet). Migration number: 5 (4 was taken by B-088's inventory tables).
+
+### Implementation notes (B-064)
+- `core/access.py` holds the checks; `memory/project_members.py` the table functions; `api/routers/members.py` the membership API.
+- The path- and query-carried ids (`project_id`, `workspace_id`, `portfolio_id`, `scan_id`, `proposal_id`, `remediation_id`) are checked centrally in `enforce`; routes that carry the project in the body (or by name) call `core.access` first thing in the handler.
+- A portfolio's write checks need member-or-owner on at least one visible project (or an empty portfolio); deleting a portfolio needs write on every project in it.
+- A project creator becomes its `owner` (the creating administrator is a row too, so an owner can leave while an administrator remains an owner).
+- Remediation results (in memory) carry their workspace and creator (`api/store.py::remediation_owner`).

@@ -15,7 +15,7 @@ from core import scan_jobs
 router = APIRouter(tags=["jobs"])
 
 
-def _visible_job(request: Request, scan_id: int) -> dict:
+def _visible_job(request: Request, scan_id: int, need: str = "read") -> dict:
     job = scan_jobs.view(scan_id)
     if job is None or not scan_jobs.can_view_job(getattr(request.state, "user", None), job):
         raise HTTPException(404, "Scan not found")

@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse
 from api.schemas import ScanRequest
 from api.sse import sse_event, stream_job
 from api.store import build_workspace, finish_scan_result
-from core import budget, scan_jobs
+from core import access, budget, scan_jobs
 from core.llm_errors import scan_error_event
 from workflows.fmea_pipeline import run_fmea
 
@@ -36,6 +36,8 @@ async def submit_scan(req: ScanRequest, request: Request):
       {"stage": "error",      "msg": "..."}   (event: error)
     """
     ws = build_workspace(req.workspace) if req.workspace else None
+    if ws is not None:                                    # B-064: only a member who may scan can scan into a project
+        access.check_workspace_names(request.state.user, ws.customer, ws.project, "write")
     refused = _refused(ws)
     if refused:
         return _sse_error(refused)
@@ -51,7 +53,7 @@ async def submit_scan(req: ScanRequest, request: Request):
         return finish_scan_result(result, req.code), None
 
     try:
-        handle = scan_jobs.submit("scan", body, workspace_id=db.upsert_workspace(ws) if ws else None,
+        handle = scan_jobs.submit("scan", body, workspace_id=db.upsert_workspace(ws, created_by=request.state.user.get("id")) if ws else None,
                                   owner_id=(getattr(request.state, "user", None) or {}).get("id"),
                                   source=req.code, workspace=req.workspace.model_dump() if req.workspace else None)
     except scan_jobs.QueueFull as exc:

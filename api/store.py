@@ -27,6 +27,9 @@ def next_rem_id() -> int:
 # remediation_id → list[dict]
 remediation_store: dict[int, list[dict[str, Any]]] = {}
 
+# remediation_id → {"workspace_id": int | None, "user_id": int | None}: who may read the result (B-064)
+remediation_owner: dict[int, dict[str, int | None]] = {}
+
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
 def finish_scan_result(result: dict, code: str, known_paths: list[str] | None = None) -> dict:

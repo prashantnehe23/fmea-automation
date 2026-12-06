@@ -382,11 +382,37 @@ def _migrate_4_inventory_tables(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _migrate_5_project_membership(conn: sqlite3.Connection) -> None:
+    """B-064 (ADR-027 amendment): who belongs to which project, the link from a workspace to its project, who created a
+    workspace that has no project, and a list of repositories per CI token. Every existing user becomes a member of every
+    existing project, so nothing disappears on upgrade."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS project_members (
+        project_id INTEGER NOT NULL,
+        user_id    INTEGER NOT NULL,
+        role       TEXT    NOT NULL,
+        created_at TEXT    NOT NULL,
+        PRIMARY KEY (project_id, user_id)
+    )""")
+    for sql in ("ALTER TABLE workspaces ADD COLUMN project_id INTEGER", "ALTER TABLE workspaces ADD COLUMN created_by INTEGER",
+                "ALTER TABLE api_tokens ADD COLUMN scope_repos TEXT"):
+        try:
+            conn.execute(sql)
+        except sqlite3.OperationalError as exc:
+            if "duplicate column" not in str(exc).lower():
+                raise
+    conn.execute("UPDATE workspaces SET project_id = (SELECT pr.id FROM projects pr JOIN portfolios po ON po.id = pr.portfolio_id"
+                 " WHERE po.name = workspaces.customer AND pr.name = workspaces.project ORDER BY pr.id LIMIT 1) WHERE project_id IS NULL")
+    conn.execute("UPDATE api_tokens SET scope_repos = json_array(scope_repo) WHERE scope_repo IS NOT NULL AND scope_repos IS NULL")
+    conn.execute("INSERT OR IGNORE INTO project_members (project_id, user_id, role, created_at)"
+                 " SELECT p.id, u.id, 'member', ? FROM projects p CROSS JOIN users u", (datetime.now().isoformat(),))
+
+
 MIGRATIONS = [
     migrations.Migration(1, "baseline schema", _migrate_1_baseline, atomic=False),     # manages its own transaction (the scenarios rebuild)
     migrations.Migration(2, "scan_jobs and spend_log tables", _migrate_2_job_and_spend_tables),
     migrations.Migration(3, "projects.crypto_policy", _migrate_3_project_crypto_policy),
     migrations.Migration(4, "inventory_entries and inventory_rejections", _migrate_4_inventory_tables),
+    migrations.Migration(5, "project membership, workspace-to-project link, token repository lists", _migrate_5_project_membership),
 ]
 
 
@@ -460,9 +486,9 @@ def _rebuild_scenarios(conn: sqlite3.Connection) -> None:
 
 # ── Workspaces ─────────────────────────────────────────────────────────────────
 
-def upsert_workspace(ws) -> int:
+def upsert_workspace(ws, created_by: int | None = None) -> int:
     """
-    Insert workspace if not present (keyed on customer+project).
+    Insert workspace if not present (keyed on customer+project), link it to its project (B-064) and record who created it.
     Returns workspace_id (int).
     """
     with _lock:
@@ -486,6 +512,13 @@ def upsert_workspace(ws) -> int:
                     datetime.now().isoformat(),
                 ),
             )
+            conn.execute(                                 # B-064: the project this workspace belongs to, by name, until it has one
+                "UPDATE workspaces SET project_id = (SELECT pr.id FROM projects pr JOIN portfolios po ON po.id = pr.portfolio_id"
+                " WHERE po.name = workspaces.customer AND pr.name = workspaces.project ORDER BY pr.id LIMIT 1)"
+                " WHERE customer=? AND project=? AND project_id IS NULL", (ws.customer, ws.project))
+            if created_by is not None:
+                conn.execute("UPDATE workspaces SET created_by=? WHERE customer=? AND project=? AND created_by IS NULL",
+                             (created_by, ws.customer, ws.project))
             conn.commit()
             row = conn.execute(
                 "SELECT id FROM workspaces WHERE customer=? AND project=?",

@@ -18,13 +18,13 @@ from fastapi.responses import StreamingResponse
 from agents.remediator import apply_and_rescan
 from api.schemas import RemediateRequest, WorkspaceIn
 import memory.db as db
-from core import auth, fix_proposal
+from core import access, auth, fix_proposal
 from core.actions import plan_actions
 from api.sse import sse_event
 from core.llm_errors import scan_error_event
 from core.budget import BudgetReached
 from core.provider_block import ProviderBlocked
-from api.store import build_workspace, next_rem_id, remediation_store
+from api.store import build_workspace, next_rem_id, remediation_owner, remediation_store
 from memory import scan_jobs as job_store
 from core.models import FailureMode, RemediationPlan, RiskScore
 
@@ -32,7 +32,7 @@ router = APIRouter()
 
 
 @router.post("/api/remediate")
-async def submit_remediation(req: RemediateRequest):
+async def submit_remediation(req: RemediateRequest, request: Request):
     """
     Run auto-remediation against a previously completed scan.
 
@@ -43,6 +43,7 @@ async def submit_remediation(req: RemediateRequest):
       {"stage": "error",       "msg": "..."}   (event: error)
     """
     job = job_store.get(req.scan_id)                      # B-060: a scan is a job; its result is stored with it
+    access.check_job(request.state.user, job, "write")    # B-064: through its project; a non-member sees 404
     if job is None or job["state"] != "completed" or not job["result"]:
         raise HTTPException(
             status_code=404,
@@ -94,6 +95,7 @@ async def submit_remediation(req: RemediateRequest):
         serialized = [r.model_dump() for r in rem_results]
         rem_id = next_rem_id()
         remediation_store[rem_id] = serialized
+        remediation_owner[rem_id] = {"workspace_id": job["workspace_id"], "user_id": job["owner_user_id"]}
 
         yield sse_event({
             "stage": "complete",
@@ -163,8 +165,9 @@ def _stored_fix_target(req: FixRequest):
 
 
 @router.post("/api/remediate/finding")
-async def propose_fix(req: FixRequest):
+async def propose_fix(req: FixRequest, request: Request):
     """A proposed fix (edits, diff, test) for one action of one finding. Nothing is applied anywhere."""
+    access.check_workspace(request.state.user, req.workspace_id, "write")      # B-064
     failure, action, files = _stored_fix_target(req)
     loop = asyncio.get_running_loop()
     try:
@@ -179,6 +182,7 @@ async def propose_fix(req: FixRequest):
 @router.post("/api/remediate/decision")
 async def record_fix_decision(req: FixDecision, request: Request):
     """Record accepted, edited or rejected with the person's name; the diff is rebuilt from their final text."""
+    access.check_workspace(request.state.user, req.workspace_id, "write")      # B-064
     failure, action, files = _stored_fix_target(req)
     shown, _ = fix_proposal.pick_context(failure, files)
     spans = {p: fix_proposal.view_spans(p, t, failure) for p, t in shown.items()}

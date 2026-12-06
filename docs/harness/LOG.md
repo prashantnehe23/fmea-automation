@@ -61,6 +61,8 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-094 | Build / Verify | Partial-scan notice, stage list, scan-list marker; 4 frontend tests; self-review only |
 | 2026-12-05 | B-094 | Build / Verify | Partial-scan notice, stage list, scan-list marker; 4 frontend tests; self-review only |
 | 2026-12-05 | B-080 phase 2b | Design / Build / Verify | agility policy (API only), deterministic stubs, CBOM per release; criteria for stubs and release CBOM ticked; 2c next |
+| 2026-12-05 | B-064 | Design | ADR-027 amendment (Draft) written and sent to the anchor; no code until accepted |
 | 2026-12-05 | B-088 | Design / Build / Verify | gated catalog, inventory import (CSV, JSON), resolve, degree cap 25, vocabulary 0.5.0; per-portfolio scope; migration conversion pending B-062 |
+| 2026-12-05 | B-064 | Build / Verify | ADR-027 amendment accepted; project membership, central route scope check, body-scoped checks, token and stored-credential repository lists, migration 5; 49 matrix and behaviour tests; self-review only |
 | 2026-12-05 | B-093 93a | Design / Build / Verify | business context redacted at WorkspaceContext construction and on chat read; chat decision titles framed as data; G-5 and G-6 closed; 93b waits for ADR-029 amendment |
 | 2026-12-05 | B-093 93b | Design / Build / Verify | ADR-029 amendment accepted; deterministic floors (9/9/9/9/8) and steering tripwire in the PR check; also fixed a KeyError in the phase-1 crypto gate; G-2 closed; B-093 complete |

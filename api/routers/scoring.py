@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import memory.db as db
+from core import access
 from core.priority import MIN_DOWNGRADE_JUSTIFICATION_CHARS, lowers_catastrophic_severity, priority_for
 
 router = APIRouter(prefix="/api/scoring", tags=["scoring"])
@@ -45,6 +46,7 @@ class AdjustmentOut(BaseModel):
 
 @router.post("/adjustment", response_model=AdjustmentOut, status_code=201)
 def create_adjustment(body: AdjustmentIn, request: Request):
+    access.check_workspace(request.state.user, body.workspace_id, "write")      # B-064
     name = next((r["failure_mode"] for r in db.get_locked_scenarios(body.workspace_id) if r["finding_id"] == body.finding_id),
                 body.failure_mode)
     current = db.get_current_severity(body.workspace_id, body.finding_id)

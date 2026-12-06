@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from fastapi import HTTPException, Request
 
-from core import auth
+from core import access, auth
 
 SESSION_COOKIE = "fmea_session"
 CSRF_HEADER, CSRF_VALUE = "x-requested-with", "fmea"
@@ -99,6 +99,9 @@ POLICY: dict[tuple[str, str], str] = {
     # pull-request check and the tokens CI uses (B-012)
     ("POST", "/api/import/sarif"): "scan",
     ("GET", "/api/projects/{project_id}/sarif"): "read",
+    ("GET", "/api/projects/{project_id}/members"): "read",
+    ("PUT", "/api/projects/{project_id}/members/{user_id}"): "read",        # B-064: the handler requires a project owner (or administrator)
+    ("DELETE", "/api/projects/{project_id}/members/{user_id}"): "read",
     ("POST", "/api/pr-check"): "pr_check",
     ("GET", "/api/projects/{project_id}/pr-check"): "read",
     ("PUT", "/api/projects/{project_id}/pr-check"): "ci_config",
@@ -117,6 +120,102 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/users"): "users",
     ("PATCH", "/api/users/{user_id}"): "users",
 }
+
+
+# B-064 (ADR-027 amendment): how each route finds the project it belongs to, so access can be checked against membership.
+#   public           no session needed
+#   org              install-wide (settings, users, tokens, sign-in); the organisation role is the whole check
+#   project_id, workspace_id, portfolio_id, scan_id, proposal_id, remediation_id
+#                    carried in the path or the query string: `enforce` checks membership before the handler runs
+#   body:<field>     carried in the request body (or names the project): the handler calls core.access first thing
+#   list             returns only what the person may see
+# A test fails when a route in POLICY is missing here, so a new route cannot skip the question.
+PROJECT_SCOPE: dict[tuple[str, str], str] = {
+    ("GET", "/api/health"): "public",
+    ("GET", "/api/auth/status"): "public",
+    ("POST", "/api/auth/setup"): "public",
+    ("POST", "/api/auth/login"): "public",
+    ("POST", "/api/auth/logout"): "public",
+    ("GET", "/api/auth/oidc/login"): "public",
+    ("GET", "/api/auth/oidc/callback"): "public",
+    ("GET", "/{path:path}"): "public",
+    ("GET", "/api/auth/me"): "org",
+    ("GET", "/api/scan/{scan_id}"): "scan_id",
+    ("GET", "/api/scans/{scan_id}"): "scan_id",
+    ("GET", "/api/scans/{scan_id}/events"): "scan_id",
+    ("GET", "/api/workspace"): "list",
+    ("GET", "/api/workspace/{workspace_id}/scans"): "workspace_id",
+    ("GET", "/api/workspace/{workspace_id}/scenarios"): "workspace_id",
+    ("GET", "/api/workspace/{workspace_id}/findings"): "workspace_id",
+    ("GET", "/api/portfolios"): "list",
+    ("GET", "/api/projects/{project_id}/latest-scan"): "project_id",
+    ("GET", "/api/remediate/{remediation_id}"): "remediation_id",
+    ("GET", "/api/eval/history/{workspace_id}"): "workspace_id",
+    ("GET", "/api/telemetry/{workspace_id}"): "workspace_id",
+    ("GET", "/api/scoring/adjustments/{workspace_id}"): "workspace_id",
+    ("GET", "/api/settings/models"): "org",
+    ("GET", "/api/settings/model"): "org",
+    ("GET", "/api/settings/reasoning"): "org",
+    ("GET", "/api/settings/providers"): "org",
+    ("GET", "/api/settings/spend"): "org",
+    ("GET", "/api/chat/{workspace_id}"): "workspace_id",
+    ("POST", "/api/scan"): "body:workspace",
+    ("POST", "/api/scans/{scan_id}/cancel"): "scan_id",
+    ("POST", "/api/github/scan"): "body:workspace",
+    ("POST", "/api/github/preview"): "org",
+    ("POST", "/api/remediate"): "body:scan_id",
+    ("POST", "/api/remediate/finding"): "body:workspace_id",
+    ("POST", "/api/remediate/decision"): "body:workspace_id",
+    ("POST", "/api/chat"): "body:workspace_id",
+    ("POST", "/api/chat/stream"): "body:workspace_id",
+    ("POST", "/api/chat/proposals/{proposal_id}/dismiss"): "proposal_id",
+    ("POST", "/api/scoring/adjustment"): "body:workspace_id",
+    ("POST", "/api/workspace/{workspace_id}/findings/state"): "workspace_id",
+    ("DELETE", "/api/workspace/{workspace_id}/scenarios"): "workspace_id",
+    ("POST", "/api/chat/proposals/{proposal_id}/apply"): "proposal_id",
+    ("POST", "/api/workspace"): "body:workspace",
+    ("POST", "/api/portfolios"): "org",
+    ("POST", "/api/portfolios/{portfolio_id}/projects"): "portfolio_id",
+    ("PATCH", "/api/projects/{project_id}"): "project_id",
+    ("DELETE", "/api/portfolios/{portfolio_id}"): "portfolio_id",
+    ("DELETE", "/api/projects/{project_id}"): "project_id",
+    ("DELETE", "/api/workspace/{workspace_id}/sources"): "workspace_id",
+    ("PATCH", "/api/settings/model"): "org",
+    ("PATCH", "/api/settings/reasoning"): "org",
+    ("PATCH", "/api/settings/spend"): "org",
+    ("PUT", "/api/settings/providers/{provider_id}/key"): "org",
+    ("PUT", "/api/settings/providers/{provider_id}/endpoint"): "org",
+    ("POST", "/api/settings/models/custom"): "org",
+    ("DELETE", "/api/settings/models/custom/{model_id:path}"): "org",
+    ("DELETE", "/api/settings/providers/{provider_id}/key"): "org",
+    ("POST", "/api/settings/providers/{provider_id}/verify"): "org",
+    ("GET", "/api/settings/repo-credentials"): "org",
+    ("PUT", "/api/settings/repo-credentials"): "org",
+    ("DELETE", "/api/settings/repo-credentials"): "org",
+    ("POST", "/api/settings/pricing/refresh"): "org",
+    ("POST", "/api/import/sarif"): "workspace_id",
+    ("GET", "/api/projects/{project_id}/sarif"): "project_id",
+    ("GET", "/api/projects/{project_id}/members"): "project_id",
+    ("PUT", "/api/projects/{project_id}/members/{user_id}"): "project_id",
+    ("DELETE", "/api/projects/{project_id}/members/{user_id}"): "project_id",
+    ("POST", "/api/pr-check"): "body:repo",
+    ("GET", "/api/projects/{project_id}/pr-check"): "project_id",
+    ("PUT", "/api/projects/{project_id}/pr-check"): "project_id",
+    ("POST", "/api/portfolios/{portfolio_id}/inventory"): "portfolio_id",
+    ("GET", "/api/portfolios/{portfolio_id}/inventory"): "portfolio_id",
+    ("GET", "/api/projects/{project_id}/crypto/stubs"): "project_id",
+    ("GET", "/api/projects/{project_id}/crypto/exposure"): "project_id",
+    ("POST", "/api/projects/{project_id}/cbom-releases"): "project_id",
+    ("GET", "/api/projects/{project_id}/cbom-releases"): "project_id",
+    ("GET", "/api/projects/{project_id}/cbom-releases/{label}"): "project_id",
+    ("GET", "/api/tokens"): "org",
+    ("POST", "/api/tokens"): "org",
+    ("DELETE", "/api/tokens/{token_id}"): "org",
+    ("GET", "/api/users"): "org",
+    ("POST", "/api/users"): "org",
+    ("PATCH", "/api/users/{user_id}"): "org",
+}
+CENTRAL_SCOPES = {"project_id", "workspace_id", "portfolio_id", "scan_id", "proposal_id", "remediation_id"}
 
 
 def enforce(request: Request):
@@ -145,4 +244,11 @@ def enforce(request: Request):
     if permission not in ROLE_PERMISSIONS.get(user["role"], set()):
         raise HTTPException(403, "Your role does not allow this.")
     request.state.user = user
+    scope = PROJECT_SCOPE.get((method, getattr(route, "path", "")))
+    if scope is None:
+        raise HTTPException(403, "This route has no project-scope policy.")
+    if scope in CENTRAL_SCOPES:                           # B-064: membership is checked here, before the handler
+        raw = request.path_params.get(scope, request.query_params.get(scope))
+        if raw is not None and str(raw).lstrip("-").isdigit():
+            access.check_param(user, scope, int(raw), "read" if permission == "read" else "write")
     return user

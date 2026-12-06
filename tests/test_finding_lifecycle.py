@@ -300,6 +300,11 @@ def test_only_score_roles_may_change_a_finding_state(h, real_auth, monkeypatch):
     admin.post("/api/users", json={"username": "dana", "password": "correct-horse-battery", "role": "developer"})
     dev = TestClient(app, headers={"X-Requested-With": "fmea"})
     dev.post("/api/auth/login", json={"username": "dana", "password": "correct-horse-battery"})
+    from membership import grant
+    portfolio = admin.post("/api/portfolios", json={"name": WS.customer}).json()          # B-064: the workspace belongs to a project dana joins
+    project = admin.post(f"/api/portfolios/{portfolio['id']}/projects", json={"name": WS.project}).json()
+    db.upsert_workspace(WS)
+    grant(admin, project["id"], "dana")
     assert dev.get(f"/api/workspace/{ws}/findings").status_code == 200
     assert dev.post(f"/api/workspace/{ws}/findings/state", json={"finding_id": fid(ws, "A"), "state": "accepted"}).status_code == 403
     assert admin.post(f"/api/workspace/{ws}/findings/state", json={"finding_id": fid(ws, "A"), "state": "accepted"}).status_code == 200

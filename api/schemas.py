@@ -75,6 +75,7 @@ class CustomModelBody(BaseModel):
 class RepoCredentialBody(BaseModel):
     owner: str = ""          # GitHub user or organisation; empty or "*" = any owner
     token: str
+    repos: list[str] | None = None     # B-064: limit the token to these repositories (owner/repo or owner/*); none = everything it reaches
 
 
 class ScanRequest(BaseModel):

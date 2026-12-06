@@ -712,16 +712,20 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
-### B-064 · Project Membership and Project-Scoped Access `[ ]` APPROVED 2026-11-23 — P1 (ADR-027 amendment)
+### B-064 · Project Membership and Project-Scoped Access `[x]` APPROVED 2026-11-23 — P1 (ADR-027 amendment accepted 2026-12-05) — built 2026-12-05
 
 **Why:** roles are organisation-wide; any user who may scan can read any project's findings and source, and ask for fixes on any scan id; a repository token reaches every repository of its owner. Several teams in one install would see each other's code. Design review G6; B-015 open point.
 
 **Scope:** project membership (owner, member, viewer) on top of the organisation role; every project-scoped route checks it; allowed-repository list per token; admins see all.
 
 **Acceptance criteria:**
-- [ ] A user who is not a member gets 404 on another project's scans, findings, sources, fixes and chat (policy matrix test)
-- [ ] A scan of a repository outside the token's allowed list is refused (test)
-- [ ] Existing installs migrate with every user a member of every existing project (test), so nothing disappears on upgrade
+- [x] A user who is not a member gets 404 on another project's scans, findings, sources, fixes and chat (policy matrix test) — `tests/test_b064_project_access.py::test_matrix_reads_a_non_member_gets_404_and_every_member_does_not` and `test_matrix_writes_non_members_get_404_viewers_403_members_and_admins_through` (every path-scoped route, as member, project viewer, non-member and administrator), `test_body_scoped_routes_hide_another_teams_project_and_keep_a_viewer_read_only`, `test_the_sarif_import_that_names_its_workspace_in_the_query_is_scoped_too`, `test_a_scan_job_is_visible_through_its_project_and_a_job_without_one_to_its_creator`, `test_every_route_in_the_policy_table_is_in_the_project_scope_table_and_vice_versa`
+- [x] A scan of a repository outside the token's allowed list is refused (test) — `tests/test_b064_project_access.py::test_a_scan_of_a_repository_outside_a_ci_tokens_list_is_refused` (CI token), `test_a_stored_token_with_a_repository_list_is_not_used_for_another_repository` and `test_the_preview_route_refuses_a_repository_outside_the_stored_tokens_list` (stored repository token)`
+- [x] Existing installs migrate with every user a member of every existing project (test), so nothing disappears on upgrade — `tests/test_b064_project_access.py::test_existing_installs_migrate_with_every_user_a_member_of_every_project_and_workspaces_linked`
+- [x] Engineer decisions (2026-12-05, ADR-027 amendment accepted): effective permission is the lower of organisation and project role — `test_effective_permission_is_the_lower_of_the_organisation_role_and_the_project_role`; new users see nothing until added, risk managers and viewers only their own projects — `test_a_new_user_sees_nothing_until_added_and_risk_managers_and_viewers_see_only_their_projects`; lists filtered — `test_lists_are_filtered_to_the_persons_projects`, `test_a_new_portfolio_with_no_project_is_listed_for_everyone_until_it_has_projects`; project-less workspace for its creator and administrators — `test_a_project_less_workspace_is_visible_to_its_creator_and_administrators_only`; owners manage members, audited, last owner kept — `test_owners_and_administrators_manage_members_and_it_is_audited`, `test_a_project_keeps_its_last_owner_unless_an_administrator_removes_them`; portfolio delete — `test_deleting_a_portfolio_needs_every_project_in_it`; PR check for another team's repository — `test_a_pull_request_check_for_another_teams_repository_is_not_found_for_a_person`
+
+**Built (2026-12-05):** migration 5 (`project_members`, `workspaces.project_id` and `created_by`, `api_tokens.scope_repos`); `core/access.py`, `memory/project_members.py`, `api/routers/members.py` (`GET/PUT/DELETE /api/projects/{id}/members`); `PROJECT_SCOPE` and central checks in `api/policy.py`; body-scoped checks in the scan, GitHub scan, workspace, remediation, scoring, chat and PR-check routes; CI token and stored-credential repository lists (`core/auth.py`, `core/repo_credentials.py`, `core/github_fetcher.py`); `GET /api/scans/{id}` and friends check through the project. Existing tests that created a user after the project now add the user to it (`tests/membership.py`): `test_auth.py`, `test_b080_phase2b.py`, `test_finding_lifecycle.py`, `test_pr_check.py`. `docs/THREAT-MODEL.md` TB-9 and `docs/CUSTOMER-DATA-FLOW.md` now describe membership instead of "access is by role, not by project".
+**Not done / unverified:** no membership screen or token/credential list editing in the UI (the engineer will decide whether it becomes an item); no browser check; the upgrade of a real database copy (the test builds a pre-membership database with the migrations as released); existing sessions need no sign-out.
 
 ---
 
