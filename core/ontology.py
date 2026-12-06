@@ -90,8 +90,22 @@ def validate(triples, vocab: dict | None = None) -> None:
                 errors.append(f"{t!r}: subject type is outside the domain of {p}")
             if not _check_value(o, pred["range"], vocab):
                 errors.append(f"{t!r}: object is outside the range of {p} ({pred['range']})")
+    errors += _missing_required(triples, vocab)
     if errors:
         raise OntologyError("; ".join(errors))
+
+
+def _missing_required(triples, vocab) -> list:
+    """ADR-037: an entity of a class listed under "required" (a chain edge) must carry those predicates, wherever it is mentioned."""
+    required = vocab.get("required", {})
+    uris, have = set(), set()
+    for t in triples:
+        if isinstance(t, tuple) and len(t) == 3:
+            uris.update(x for x in (t[0], t[2]) if isinstance(x, str) and _URI.fullmatch(x))
+            if isinstance(t[0], str) and isinstance(t[1], str):
+                have.add((t[0], t[1]))
+    return [f"{u}: a {cls} needs {p}" for u in sorted(uris) for cls, preds in required.items()
+            if _class_of(u, vocab) == cls for p in preds if (u, p) not in have]
 
 
 def _term(o) -> str:

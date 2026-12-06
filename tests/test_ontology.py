@@ -62,10 +62,12 @@ def test_vocab_is_self_consistent():
         assert r in vocab["classes"] or r in vocab["datatypes"] or r.removeprefix("vocab:") in vocab["vocabularies"], name
 
 
-def test_adr037_vocabulary_is_marked_provisional():
+def test_adr037_vocabulary_is_final_with_the_hyphenated_trust_boundary_term():
+    """B-079 (a): ADR-037 is Accepted, so the precondition/effect vocabulary is no longer provisional."""
     vocab = ontology.load_vocab()
-    assert vocab["vocabularies"]["precondition_effect"]["provisional"] is True
-    assert vocab["predicates"]["precondition"]["provisional"] is True
+    values = vocab["vocabularies"]["precondition_effect"]
+    assert "provisional" not in values and "provisional" not in vocab["predicates"]["precondition"]
+    assert "trust-boundary" in values["values"] and "trust_boundary" not in values["values"]
 
 
 def test_controlled_vocabularies_come_from_existing_sources():
@@ -246,3 +248,55 @@ def test_literal_escaping_round_trips_through_a_parser():
     text = 'quote " backslash \\ tab \t newline \n unicode é \x01'
     g = rdflib.Graph().parse(data=to_turtle([("fmea:finding-a", "label", text)]), format="turtle")
     assert [str(o) for o in g.objects(rdflib.URIRef("urn:fmea:finding-a"), rdflib.URIRef("urn:fmea:label"))] == [text]
+
+
+# --- B-079 (a): chain edges (ADR-037) ---
+
+def chain_abox(with_evidence=True, with_confidence=True):
+    f1, f2 = finding_uri(FID), finding_uri("f_fedcba9876543210")
+    chain, edge, ev = entity_uri("Chain", "c1"), entity_uri("ChainEdge", "e1"), entity_uri("Evidence", "e1")
+    triples = [(chain, "hasStep", f1), (chain, "hasStep", f2), (chain, "hasEdge", edge),
+               (chain, "severity", 9), (chain, "occurrence", 4), (chain, "detectability", 7),
+               (chain, "confidence", 0.6), (chain, "subsumes", f2), (chain, "cutPoint", f1),
+               (f1, "effect", "trust-boundary"), (f2, "precondition", "trust-boundary"),
+               (edge, "edgeFrom", f1), (edge, "edgeTo", f2), (ev, "quote", QUOTE)]
+    if with_evidence:
+        triples.append((edge, "hasEvidence", ev))
+    if with_confidence:
+        triples.append((edge, "confidence", 0.8))
+    return triples
+
+
+def test_validator_accepts_a_chain_with_edges_scores_subsumed_nodes_and_cut_points():
+    validate(chain_abox())
+    assert "fmea:chainedge-e1 fmea:edgeFrom" in to_triples(chain_abox())
+
+
+@pytest.mark.parametrize("kwargs, missing", [({"with_evidence": False}, "hasEvidence"), ({"with_confidence": False}, "confidence")])
+def test_validator_rejects_a_chain_edge_without_evidence_or_confidence(kwargs, missing):
+    with pytest.raises(OntologyError, match=missing):
+        validate(chain_abox(**kwargs))
+
+
+def test_validator_rejects_an_edge_that_is_only_referenced():
+    with pytest.raises(OntologyError, match="edgeFrom"):
+        validate([("fmea:chain-c1", "hasEdge", "fmea:chainedge-e9")])
+
+
+@pytest.mark.parametrize("triple", [
+    ("fmea:chainedge-e1", "edgeFrom", "fmea:component-a"),
+    ("fmea:finding-abc", "edgeTo", "fmea:finding-abd"),
+    ("fmea:chain-c1", "subsumes", "fmea:component-a"),
+    ("fmea:chain-c1", "cutPoint", "fmea:chain-c2"),
+    ("fmea:chain-c1", "severity", 11),
+    ("fmea:chain-c1", "hasEdge", "fmea:finding-abc"),
+    ("fmea:finding-abc", "effect", "trust_boundary"),
+])
+def test_validator_rejects_malformed_chain_triples(triple):
+    with pytest.raises(OntologyError):
+        validate([triple])
+
+
+def test_chain_turtle_is_byte_stable_regardless_of_input_order():
+    a = chain_abox()
+    assert to_turtle(a) == to_turtle(list(reversed(a)))
