@@ -97,6 +97,11 @@ export class EstimateRequired extends Error {
 
 async function _failed(res) {
   const text = await res.text();
+  if (res.status === 429) {                                   // B-095: a full queue or a daily limit has a plain message of its own
+    let detail = '';
+    try { detail = JSON.parse(text).detail; } catch { /* not JSON */ }
+    if (typeof detail === 'string' && detail) throw new Error(detail);
+  }
   if (res.status === 409) {
     try {
       const detail = JSON.parse(text).detail;
@@ -184,6 +189,28 @@ export async function getUsage(projectId) {
 export async function continueScan(scanId) {
   const res = await apiFetch(`${BASE}/api/scans/${scanId}/continue`, { method: 'POST' });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Could not continue the scan (HTTP ${res.status}).`);
+  return res.json();
+}
+
+/** B-095: the job's state, stage and whether it can be resumed (GET /api/scans/{id}, without its result). */
+export async function getScanJob(scanId) {
+  const res = await apiFetch(`${BASE}/api/scans/${scanId}`);
+  if (!res.ok) throw new Error(`Could not read the scan (HTTP ${res.status}).`);
+  const { result, ...job } = await res.json();
+  return job;
+}
+
+/** B-095: ask a queued or running scan to stop (POST /api/scans/{id}/cancel). The refusal's plain message is thrown. */
+export async function cancelScan(scanId) {
+  const res = await apiFetch(`${BASE}/api/scans/${scanId}/cancel`, { method: 'POST' });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Could not cancel the scan (HTTP ${res.status}).`);
+  return res.json();
+}
+
+/** B-095: run a failed or cancelled scan again from its finished stages (POST /api/scans/{id}/resume); watch it with watchScan. */
+export async function resumeScan(scanId) {
+  const res = await apiFetch(`${BASE}/api/scans/${scanId}/resume`, { method: 'POST' });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Could not resume the scan (HTTP ${res.status}).`);
   return res.json();
 }
 
@@ -796,6 +823,7 @@ export const STAGE_LABELS = {
   root_cause:  'Root-cause analyst — finding where fixes belong',
   sre:         'SRE agent — building remediation plans',
   validator:   'Validator — peer-reviewing scores',
+  linker:      'Linker — composing exploit chains',
   registry:    'Registry — locking scenarios',
   eval:        'Evaluator — checking pipeline quality',
   complete:    'Scan complete',

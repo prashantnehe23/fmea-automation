@@ -717,10 +717,10 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Scope:** the UI shows queued and running scans with their stage, lets a permitted person cancel one, and reattaches to a running scan after the page is reloaded. Uses the B-060 job API only; no backend change.
 
 **Acceptance criteria:**
-- [ ] A queued scan shows as queued, and a running scan shows its current stage (test)
-- [ ] Cancelling from the UI calls the cancel route and the scan shows as cancelled (test)
-- [ ] Reloading the page during a scan reattaches to its progress and shows the result when it finishes (test)
-- [ ] A full queue shows the plain "queue is full" message (test)
+- [x] A queued scan shows as queued, and a running scan shows its current stage (test) *(2026-12-06: `frontend/src/__tests__/ScanJobs.test.jsx`; a queued scan started in this page; after a reload only a running scan is found)*
+- [x] Cancelling from the UI calls the cancel route and the scan shows as cancelled (test) *(ScanJobs.test.jsx)*
+- [ ] Reloading the page during a scan reattaches to its progress and shows the result when it finishes (test) *(partly built 2026-12-06: a RUNNING scan is re-attached after a reload, tested; a queued, failed or cancelled job cannot be found after a reload without an API change, waiting for the engineer's decision; Resume for a stopped scan works within the page session)*
+- [x] A full queue shows the plain "queue is full" message (test) *(ScanJobs.test.jsx, page and API layer)*
 
 ### B-094 · Show Partial (Budget-Stopped) Scans in the UI `[x]` APPROVED 2026-12-05 — P1 (lane R, right after B-060) — built 2026-12-05
 

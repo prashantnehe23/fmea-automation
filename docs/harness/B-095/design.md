@@ -1,0 +1,7 @@
+# B-095 design: scan queue, running scans, cancel and resume in the UI (frontend only, existing job API)
+- **Uses:** `POST /api/scan` and `/api/github/scan` (first event `init` with `job_id`, then `{stage, status: running}`), `GET /api/scans/{id}` (state, `resumable`), `POST /api/scans/{id}/cancel`, `POST /api/scans/{id}/resume`, `GET /api/scans/{id}/events`, `GET /api/projects/{id}/usage` (its `running` job). No backend, policy or migration change.
+- **UI:** `components/ScanJobStrip.jsx` (Queued, Running with the stage label, Cancelling, Cancelled, Failed; Cancel while queued or running; Resume when the server says the stopped job is resumable). `ScanPage` tracks the job from the stream (`noteJob`), follows a continued, resumed or re-attached job with one `followJob` (extracted from the B-097 continue code), and on mount asks the usage route for the project's running scan and re-attaches to it.
+- **API client:** `getScanJob`, `cancelScan`, `resumeScan`; a 429 (full queue, daily limit) now throws the server's plain message instead of `HTTP 429: {...}`.
+- **Also (B-079):** the `linker` stage gets a progress label and a place in the stage lists.
+- **Known gap (needs an API decision, raised with the anchor):** after a reload the UI can find only the project's RUNNING scan (usage route). A queued, failed or cancelled job cannot be listed, so Resume after a reload and a queued scan after a reload wait for the decision.
+- **Rollback:** revert the commit.
