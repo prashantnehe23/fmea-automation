@@ -859,19 +859,21 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
-### B-074 · Parallel Batches Within Each Scan Stage `[ ]` APPROVED 2026-12-02 — P1
+### B-074 · Parallel Batches Within Each Scan Stage `[x]` APPROVED 2026-12-02 — P1 — built 2026-12-06
 
 **Why:** surveyor, saboteur and controls loop over the code batches one at a time (`workflows/fmea_pipeline.py`); each batch call depends only on its own code and shared read-only inputs, so a stage takes the sum of its batches. Telemetry for the 2026-12-02 scan: 210 s, 588 s and 585 s for those three stages. Model output speed is about 70 tokens per second in all three, so time follows output size.
 
 **Scope:** the batch calls of a stage run together under a concurrency limit (setting, default 3 to 4), results collected in batch order so merging is unchanged; the scan's usage counters and spend tracker work across the worker threads (`contextvars.copy_context()`, see `core/llm.py`); the chunk loops of root cause, actuary and validator may follow if measured to matter. The stage order and the merge steps stay sequential.
 
 **Acceptance criteria:**
-- [ ] With a fake model of fixed latency and 5 batches, a stage takes no more than 1.3 times the slowest batch (test)
-- [ ] Findings, order and scores are identical to the sequential run on the recorded scan (B-073 replay, or a deterministic fake model)
-- [ ] The number of calls in flight never exceeds the limit (test)
-- [ ] Call counts, tokens and spend equal the sequential run (test)
-- [ ] With a spend ceiling, the overshoot is at most the concurrency limit in calls (test)
-- [ ] A transient error in one batch is retried (B-070) without repeating the finished batches (test)
+- [x] With a fake model of fixed latency and 5 batches, a stage takes no more than 1.3 times the slowest batch (test) — `tests/test_b074_parallel_batches.py::test_five_batches_take_no_more_than_1_3_times_the_slowest` (limit set to 5; the default limit of 3 takes two rounds)
+- [x] Findings, order and scores are identical to the sequential run on the recorded scan (B-073 replay, or a deterministic fake model) — `tests/test_b074_parallel_batches.py::test_findings_order_and_scores_equal_the_sequential_run` and `test_results_come_back_in_batch_order_whatever_finishes_first` (deterministic fake pipeline; the real recorded scan is not yet available)
+- [x] The number of calls in flight never exceeds the limit (test) — `tests/test_b074_parallel_batches.py::test_calls_in_flight_never_exceed_the_limit`
+- [x] Call counts, tokens and spend equal the sequential run (test) — `tests/test_b074_parallel_batches.py::test_call_counts_tokens_and_spend_equal_the_sequential_run`
+- [x] With a spend ceiling, the overshoot is at most the concurrency limit in calls (test) — `tests/test_b074_parallel_batches.py::test_with_a_spend_ceiling_the_overshoot_is_at_most_the_limit_in_calls`
+- [x] A transient error in one batch is retried (B-070) without repeating the finished batches (test) — `tests/test_b074_parallel_batches.py::test_a_transient_error_in_one_batch_retries_only_that_call`
+
+**Built (2026-12-06):** `core/parallel.py` (`ordered_map`, `FMEA_BATCH_CONCURRENCY`, default 3, 1 = sequential) used in the surveyor, saboteur and controls stages of `workflows/fmea_pipeline.py`. Measured on a fixture: 5 batches of 0.4 s, 2.00 s sequential, 0.40 s parallel. The root-cause, actuary and validator chunk loops stay sequential (not measured to matter).
 
 ---
 
