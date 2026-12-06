@@ -305,10 +305,10 @@ def test_only_admins_manage_tokens_and_the_audit_trail_names_the_token(ph, api):
 def test_project_configuration_is_validated_and_limited_to_security_roles(ph, api):
     from api.main import app
     pid = ph.project["id"]
-    assert api.get(f"/api/projects/{pid}/pr-check").json() == {"enabled": True, "fail_severity": 9, "budget_usd": 1.0}
+    assert api.get(f"/api/projects/{pid}/pr-check").json() == {"enabled": True, "fail_severity": 9, "budget_usd": 1.0, "time_budget_s": 300}
     assert api.put(f"/api/projects/{pid}/pr-check", json={"enabled": True, "fail_severity": 8, "budget_usd": 2.5}).status_code == 200
     assert api.get(f"/api/projects/{pid}/pr-check").json()["fail_severity"] == 8
-    for bad in ({"fail_severity": 0}, {"fail_severity": 11}, {"budget_usd": 0}, {"budget_usd": 500}):
+    for bad in ({"fail_severity": 0}, {"fail_severity": 11}, {"budget_usd": 0}, {"budget_usd": 500}, {"time_budget_s": 5}, {"time_budget_s": 4000}):
         assert api.put(f"/api/projects/{pid}/pr-check", json=bad).status_code == 422
     assert api.put("/api/projects/999/pr-check", json={"enabled": True}).status_code == 404
     api.post("/api/users", json={"username": "dana", "password": "correct-horse-battery", "role": "developer"})
@@ -381,7 +381,7 @@ def test_a_budget_stop_inside_a_late_agent_still_ends_the_check_with_the_notice(
         raise AssertionError("not reached")
 
     monkeypatch.setattr(pipeline, "run_validator", costly_validator)
-    out = ph.check([failure("New", EVIDENCE)], budget_usd=0.25)
+    out = ph.check([failure("New", EVIDENCE)], budget_usd=0.25, depth="full")             # the validator only runs at full depth (B-075)
     assert out["budget_reached"] is True and out["verdict"] == "pass" and "budget" in out["comment_markdown"].lower()
 
 

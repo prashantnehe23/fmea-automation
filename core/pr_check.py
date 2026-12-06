@@ -15,7 +15,7 @@ import threading
 import urllib.parse
 
 import memory.db as db
-from core import budget, crypto_scan, pr_floor
+from core import budget, crypto_scan, pr_floor, pr_scope
 from core.provider_block import ProviderBlocked, blocked_message
 from core.findings import finding_identity
 from core.github_fetcher import RepoAccessError, fetch_contents, fetch_pr_changes, list_repo
@@ -152,30 +152,56 @@ def _comment(out: dict) -> str:
     if out["notices"]:
         blocks.append("**Notes**\n" + "\n".join(f"- {n}" for n in out["notices"]))
     if out["budget_reached"]:
-        blocks.append(f"The check's budget of ${out['budget_usd']:.2f} was reached"
+        what = f"time budget of {out['time_budget_s']} seconds" if out["time_reached"] else f"budget of ${out['budget_usd']:.2f}"
+        blocks.append(f"The check's {what} was reached"
                       + (": the findings above are partial." if blocks else " before the code could be fully examined, so it passes without a verdict on the code."))
+        if out["model_pass_unfinished"]:
+            blocks.append("**Not examined by the model pass**\n" + ", ".join(f"`{_md(p, 60)}`" for p in out["model_pass_unfinished"][:10])
+                          + (", …" if len(out["model_pass_unfinished"]) > 10 else ""))
+        if out["found_not_used"]:
+            blocks.append("Found before the budget ran out, not scored and not used for the verdict: "
+                          + "; ".join(_md(n, 80) for n in out["found_not_used"][:5]) + ("; …" if len(out["found_not_used"]) > 5 else ""))
     if not blocks:
         return ""
     head = "### FMEA check: " + ("failed" if out["verdict"] == "fail" else "passed" if (out["new"] or out["regressed"]) else "notes")
     foot = (f"_Examined {out['examined']} files, {out['not_examined']} not examined. "
             f"Cost ${out['cost_usd']:.2f} of ${out['budget_usd']:.2f}._")
-    return "\n\n".join([head, *blocks, foot])
+    return "\n\n".join([head, *blocks, _depth_line(out), foot])
+
+
+FAST_SKIPS = "controls, root cause, remediation, validation and exploit-chain linking"
+
+
+def _depth_line(out: dict) -> str:
+    """B-075: which depth ran and what it left out, so nobody mistakes a fast check for a full scan."""
+    if out["depth"] != "fast":
+        return "_Depth: full._"
+    scope = f"the changed files and {len(out['dependents'])} direct dependent file(s)" if out["changed_known"] else "the whole checkout (no diff was available)"
+    notes = []
+    if out["dependents_capped"]:
+        notes.append(f"{out['dependents_capped']} more dependent(s) were not added")
+    if out["dependents_unsupported"]:
+        notes.append(f"dependents of {len(out['dependents_unsupported'])} changed file(s) in a language the index does not read were not looked for")
+    return f"_Depth: fast ({scope}; {FAST_SKIPS} skipped" + (f"; {'; '.join(notes)}" if notes else "") + ") — severities are not validated._"
 
 
 def _result(verdict: str, summary: str, **extra) -> dict:
     base = {"verdict": verdict, "summary": summary, "new": [], "regressed": [], "notices": [], "outside_changes": 0, "comment_markdown": "",
-            "budget_reached": False, "budget_usd": None, "cost_usd": 0.0, "examined": 0, "not_examined": 0}
+            "budget_reached": False, "budget_usd": None, "cost_usd": 0.0, "examined": 0, "not_examined": 0,
+            "depth": "full", "time_budget_s": None, "time_reached": False, "model_pass_unfinished": [], "found_not_used": [],
+            "dependents": [], "dependents_capped": 0, "dependents_unsupported": [], "changed_known": False}
     return {**base, **extra}
 
 
 def run_pr_check(owner: str, repo: str, head_sha: str, pr_number: int | None = None,
-                 budget_usd: float | None = None) -> dict:
+                 budget_usd: float | None = None, time_budget_s: int | None = None, depth: str = "fast") -> dict:
     project = db.find_project_by_repo(owner, repo)
     if project is None:
         raise PrCheckError(f"No project is linked to github.com/{owner}/{repo}. Add the repository to a project first.", 404)
     config = db.get_pr_check_config(project["id"])
     # The project's budget is the ceiling: a request may ask for less, never more
     limit = float(min(budget_usd, config["budget_usd"]) if budget_usd is not None else config["budget_usd"])
+    seconds = int(min(time_budget_s, config["time_budget_s"]) if time_budget_s is not None else config["time_budget_s"])      # B-075
     if not config["enabled"]:
         return _result("pass", "The pull-request check is disabled for this project.", budget_usd=limit)
     baseline = db.get_locked_scenarios(project["workspace_id"]) if project["workspace_id"] else []
@@ -201,13 +227,13 @@ def run_pr_check(owner: str, repo: str, head_sha: str, pr_number: int | None = N
             raise PrCheckError("Checks for this project are already running; try again when one has finished.", 429)
         _active[project["id"]] = _active.get(project["id"], 0) + 1
     try:
-        return _run(owner, repo, head_sha, pr_number, project, config, limit, states, known)
+        return _run(owner, repo, head_sha, pr_number, project, config, limit, states, known, seconds, depth)
     finally:
         with _active_lock:
             _active[project["id"]] -= 1
 
 
-def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known) -> dict:
+def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known, seconds, depth) -> dict:
 
     try:
         _, entries, _ = list_repo(f"https://github.com/{owner}/{repo}/tree/{head_sha}")
@@ -222,6 +248,12 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
         contents, _errors = fetch_contents(ref, [e.path for b in planned for e in b])
     except RepoAccessError as exc:
         raise PrCheckError(exc.message, 502) from exc
+    fast_scope = {"dependents": [], "capped": 0, "unsupported": []}
+    if depth == "fast" and changed:                      # B-075: the changed files and the files that call into them
+        deps, notes = pr_scope.dependents(contents, changed)
+        keep = (changed & set(contents)) | set(deps)
+        contents = {p: t for p, t in contents.items() if p in keep}
+        fast_scope = {"dependents": deps, "capped": notes["capped"], "unsupported": notes["unsupported_changed"]}
     scan_input = build_scan_input(contents, entries, max_batches=1, boost=changed)
     scope = {"manifest": scan_input.manifest, "summary": summarise_manifest(scan_input.manifest),
              "secrets": scan_input.secret_findings}
@@ -234,10 +266,14 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
 
     crypto = _crypto_gate(contents, changes, owner, repo, head_sha, config["fail_severity"]) + _floor_gate(contents, changes, owner, repo, head_sha)
     result = None
-    with budget.spend_limit(limit) as tracker:
+    found_not_used: list[str] = []
+    with budget.spend_limit(limit, seconds) as tracker:
         try:
             result = run_fmea(scan_input.code, max_failure_modes=None, force_rerun=True, workspace=workspace,
-                              scope=scope, persist=False, keep_partial=False)
+                              scope=scope, persist=False, keep_partial=True, depth=depth)
+            if result.get("budget_reached"):             # B-075: what was found is named, not used for the verdict
+                found_not_used = [f.failure_mode for f in result.get("failures", [])]
+                result = None
         except budget.BudgetReached:
             result = None
         except ProviderBlocked as exc:
@@ -246,13 +282,17 @@ def _run(owner, repo, head_sha, pr_number, project, config, limit, states, known
             if project["workspace_id"]:
                 spend_log.add_spend(project["workspace_id"], tracker.spent_usd)     # B-063
     out = _result("pass", "", budget_usd=limit, cost_usd=round(tracker.spent_usd, 4), budget_reached=tracker.reached,
-                  examined=scope["summary"]["examined"], not_examined=scope["summary"]["not_examined"])
+                  examined=scope["summary"]["examined"], not_examined=scope["summary"]["not_examined"], depth=depth, time_budget_s=seconds,
+                  time_reached=tracker.timed_out, found_not_used=found_not_used, dependents=fast_scope["dependents"],
+                  dependents_capped=fast_scope["capped"], dependents_unsupported=fast_scope["unsupported"], changed_known=bool(changed))
     if skipped:
         shown = ", ".join(f"`{_md(m['path'], 60)}` ({m['reason']})" for m in skipped[:5])
         out["notices"].append(f"{len(skipped)} file(s) changed by this pull request were not examined: {shown}"
                               + (", …" if len(skipped) > 5 else "") + ".")
     if result is None:
-        out["summary"] = f"Budget reached (${limit:.2f}) before the check could finish: passing without a verdict on the code."
+        out["model_pass_unfinished"] = [m["path"] for m in scan_input.manifest if m["status"] == "examined"]
+        out["summary"] = ((f"Time budget reached ({seconds} s)" if tracker.timed_out else f"Budget reached (${limit:.2f})")
+                          + " before the check could finish: passing without a verdict on the code.")
         if crypto:
             out["new"] = crypto
             blocking = [i for i in crypto if i["severity"] >= config["fail_severity"]]

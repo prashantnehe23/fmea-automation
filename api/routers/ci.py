@@ -25,12 +25,15 @@ class PrCheckRequest(BaseModel):
     head_sha: str = Field(..., pattern=r"^[A-Za-z0-9._-]{4,100}$")
     pr_number: int | None = Field(None, gt=0)
     budget_usd: float | None = Field(None, gt=0, le=50)
+    time_budget_s: int | None = Field(None, ge=10, le=3600)        # B-075: lowers the project's time budget, never raises it
+    depth: str = Field("fast", pattern="^(fast|full)$")            # B-075: 'fast' = changed files and their direct dependents
 
 
 class PrCheckConfig(BaseModel):
     enabled: bool | None = None
     fail_severity: int | None = Field(None, ge=1, le=10)
     budget_usd: float | None = Field(None, gt=0, le=50)
+    time_budget_s: int | None = Field(None, ge=10, le=3600)
 
 
 class TokenIn(BaseModel):
@@ -53,7 +56,7 @@ async def pr_check(body: PrCheckRequest, request: Request):
     try:
         # B-060: a job of its own kind on a reserved worker slot, so long scans cannot starve CI; the request waits for it
         handle = scan_jobs.submit("pr_check", lambda job_id, on_progress: (
-            run_pr_check(owner, repo, body.head_sha, body.pr_number, body.budget_usd), None),
+            run_pr_check(owner, repo, body.head_sha, body.pr_number, body.budget_usd, body.time_budget_s, body.depth), None),
             owner_id=(getattr(request.state, "user", None) or {}).get("id"))
         out = await asyncio.wrap_future(handle.future)
     except PrCheckError as exc:
@@ -75,7 +78,7 @@ def put_config(project_id: int, body: PrCheckConfig):
     if not db.project_exists(project_id):
         raise HTTPException(404, "Unknown project")
     return db.set_pr_check_config(project_id, enabled=body.enabled, fail_severity=body.fail_severity,
-                                  budget_usd=body.budget_usd)
+                                  budget_usd=body.budget_usd, time_budget_s=body.time_budget_s)
 
 
 @router.get("/api/tokens")

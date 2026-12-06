@@ -429,6 +429,11 @@ def _migrate_7_budget_warnings_and_estimate(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE scan_jobs ADD COLUMN estimate_usd REAL")
 
 
+def _migrate_8_pr_check_time_budget(conn: sqlite3.Connection) -> None:
+    """B-075: the wall-clock budget of a pull-request check, per project like its USD budget."""
+    conn.execute("ALTER TABLE pr_check_config ADD COLUMN time_budget_s INTEGER DEFAULT 300")
+
+
 MIGRATIONS = [
     migrations.Migration(1, "baseline schema", _migrate_1_baseline, atomic=False),     # manages its own transaction (the scenarios rebuild)
     migrations.Migration(2, "scan_jobs and spend_log tables", _migrate_2_job_and_spend_tables),
@@ -437,6 +442,7 @@ MIGRATIONS = [
     migrations.Migration(5, "project membership, workspace-to-project link, token repository lists", _migrate_5_project_membership),
     migrations.Migration(6, "scan_checkpoints and the job's attempt, resumed_from_stage and run_json", _migrate_6_scan_checkpoints),
     migrations.Migration(7, "scan_jobs.budget_warnings and estimate_usd", _migrate_7_budget_warnings_and_estimate),
+    migrations.Migration(8, "pr_check_config.time_budget_s", _migrate_8_pr_check_time_budget),
 ]
 
 
@@ -1139,27 +1145,30 @@ def get_pr_check_config(project_id: int) -> dict:
     """Pull-request check settings of a project; defaults when none were saved (B-012)."""
     conn = get_db()
     try:
-        row = conn.execute("SELECT enabled, fail_severity, budget_usd FROM pr_check_config WHERE project_id=?",
+        row = conn.execute("SELECT enabled, fail_severity, budget_usd, time_budget_s FROM pr_check_config WHERE project_id=?",
                            (project_id,)).fetchone()
     finally:
         conn.close()
-    return {"enabled": bool(row["enabled"]), "fail_severity": row["fail_severity"], "budget_usd": row["budget_usd"]} \
-        if row else {"enabled": True, "fail_severity": 9, "budget_usd": 1.0}
+    return {"enabled": bool(row["enabled"]), "fail_severity": row["fail_severity"], "budget_usd": row["budget_usd"],
+            "time_budget_s": row["time_budget_s"] or 300} \
+        if row else {"enabled": True, "fail_severity": 9, "budget_usd": 1.0, "time_budget_s": 300}
 
 
 def set_pr_check_config(project_id: int, enabled: bool | None = None, fail_severity: int | None = None,
-                        budget_usd: float | None = None) -> dict:
+                        budget_usd: float | None = None, time_budget_s: int | None = None) -> dict:
     current = get_pr_check_config(project_id)
     new = {"enabled": current["enabled"] if enabled is None else enabled,
            "fail_severity": current["fail_severity"] if fail_severity is None else fail_severity,
-           "budget_usd": current["budget_usd"] if budget_usd is None else budget_usd}
+           "budget_usd": current["budget_usd"] if budget_usd is None else budget_usd,
+           "time_budget_s": current["time_budget_s"] if time_budget_s is None else time_budget_s}
     with _lock:
         conn = get_db()
         try:
-            conn.execute("INSERT INTO pr_check_config (project_id, enabled, fail_severity, budget_usd, updated_at)"
-                         " VALUES (?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET enabled=excluded.enabled,"
-                         " fail_severity=excluded.fail_severity, budget_usd=excluded.budget_usd, updated_at=excluded.updated_at",
-                         (project_id, int(new["enabled"]), new["fail_severity"], new["budget_usd"], datetime.now().isoformat()))
+            conn.execute("INSERT INTO pr_check_config (project_id, enabled, fail_severity, budget_usd, time_budget_s, updated_at)"
+                         " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET enabled=excluded.enabled,"
+                         " fail_severity=excluded.fail_severity, budget_usd=excluded.budget_usd, time_budget_s=excluded.time_budget_s,"
+                         " updated_at=excluded.updated_at",
+                         (project_id, int(new["enabled"]), new["fail_severity"], new["budget_usd"], new["time_budget_s"], datetime.now().isoformat()))
             conn.commit()
         finally:
             conn.close()
