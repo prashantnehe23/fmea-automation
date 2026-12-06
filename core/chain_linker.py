@@ -283,3 +283,37 @@ def chain_weights(chains: dict | None) -> dict[str, int]:
         for f in c["findings"]:
             weights[f] += c["rpn"]
     return dict(weights)
+
+
+def fix_order(own_rpn: list[int], finding_ids: list[str], chains: dict | None) -> list[dict]:
+    """The order to fix findings (ADR-037 decision 5 as amended 2026-12-06): greedy marginal. Each pick is the finding whose fix removes
+    the most RPN still standing: its own RPN plus the RPN of the chains through it that no earlier pick has already broken (fixing any
+    finding on a chain breaks it). Ties: own RPN, then input order, so with no chains the order is the plain RPN order.
+    Returns [{"index", "own_rpn", "chains_removed", "chain_rpn_removed"}] in the order to apply the fixes."""
+    position = {f: i for i, f in enumerate(finding_ids)}
+    through: dict[int, list[int]] = {i: [] for i in range(len(own_rpn))}
+    live = []
+    for k, c in enumerate((chains or {}).get("chains", [])):
+        for f in c["findings"]:
+            if f in position:
+                through[position[f]].append(k)
+        live.append(c)
+    broken: set[int] = set()
+    remaining, plan = set(range(len(own_rpn))), []
+    while remaining:
+        def worth(i):
+            return sum(live[k]["rpn"] for k in through[i] if k not in broken)
+        best = max(sorted(remaining), key=lambda i: (own_rpn[i] + worth(i), own_rpn[i], -i))
+        hit = [k for k in through[best] if k not in broken]
+        plan.append({"index": best, "own_rpn": own_rpn[best], "chains_removed": len(hit), "chain_rpn_removed": sum(live[k]["rpn"] for k in hit)})
+        broken.update(hit)
+        remaining.discard(best)
+    return plan
+
+
+def fix_reason(step: dict) -> str:
+    """What fixing a finding removes, in words: "removes 3 chains worth 640 plus its own 280"."""
+    n = step["chains_removed"]
+    if n == 0:
+        return f"removes its own {step['own_rpn']}"
+    return f"removes {n} chain{'s' if n != 1 else ''} worth {step['chain_rpn_removed']} plus its own {step['own_rpn']}"
