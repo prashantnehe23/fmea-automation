@@ -69,3 +69,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-079 | Select | ADR-037 accepted (engineer; decision 6: synthetic fixtures now, real repositories with B-046 later); B-079 approved P1; plan sent to the anchor |
 | 2026-12-06 | B-079 (a) | Build / Verify | ADR-037 amended (exact match, chains in snapshot, tree-sitter-go); vocabulary 0.6.0: ChainEdge, chain predicates, required evidence/confidence on edges, trust-boundary rename |
 | 2026-12-06 | B-074 | Build / Verify | core/parallel.py ordered_map (FMEA_BATCH_CONCURRENCY, default 3) in surveyor, saboteur, controls; 5 batches 2.00 s -> 0.40 s on a fixture; order identical to sequential |
+| 2026-12-06 | B-071 | Design | ADR-043 Draft (checkpoints keyed by STAGES, per-batch units, manual resume on the same job, inputs hash) sent to the anchor; no code until accepted |
