@@ -29,10 +29,10 @@ export default function RemediationPage({ persona, sel, scope, liveRisks, liveSc
             const merged = sorted.map(r => {
               const api = event.results?.find(x => x.failure_mode === r.name);
               return api
-                ? { ...r, afterRpn: api.after_rpn, diff: api.code_diff, testCode: api.test_code, desc: api.test_description, rpnDelta: api.rpn_delta }
+                ? { ...r, afterRpn: api.after_rpn, diff: api.code_diff, testCode: api.test_code, desc: api.test_description, rpnDelta: api.rpn_delta, fixOrder: api.fix_order, fixReason: api.fix_reason }
                 : { ...r, afterRpn: r.rpn, diff: '', testCode: '', desc: '', rpnDelta: 0 };
             });
-            setResults(merged);
+            setResults([...merged].sort((x, y) => (x.fixOrder || 1e9) - (y.fixOrder || 1e9)));          // the order the fixes were applied in (B-079)
             setRunning(false);
           } else if (event.stage === 'error') {
             setRemError(event.msg ?? 'Remediation failed');
@@ -90,7 +90,7 @@ export default function RemediationPage({ persona, sel, scope, liveRisks, liveSc
       {/* Remediation queue table */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden mb-5">
         <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-          <h3 className="font-bold text-gray-800 text-sm">Remediation Queue — highest RPN first</h3>
+          <h3 className="font-bold text-gray-800 text-sm">Remediation Queue — {results ? 'in the order the fixes were applied' : 'highest RPN first'}</h3>
           <button
             onClick={runAll}
             disabled={running}
@@ -110,11 +110,14 @@ export default function RemediationPage({ persona, sel, scope, liveRisks, liveSc
             </tr>
           </thead>
           <tbody>
-            {sorted.map(r => {
-              const res = results?.find(x => x.id === r.id);
+            {(results ?? sorted).map(r => {
+              const res = results ? r : null;                       // results are in the order the fixes were applied (B-079)
               return (
                 <tr key={r.id} className="border-b border-gray-50">
-                  <td className="px-4 py-3 font-medium text-gray-800">{r.name}</td>
+                  <td className="px-4 py-3 font-medium text-gray-800">
+                    {r.name}
+                    {res?.fixReason && <span className="block text-xs font-normal text-gray-500">Fix {res.fixOrder}: {res.fixReason}</span>}
+                  </td>
                   <td className="px-4 py-3 font-mono text-xs text-gray-400">{r.comp}</td>
                   <td className="px-4 py-3 font-bold text-gray-700">{r.rpn}</td>
                   <td className="px-4 py-3 font-bold">
@@ -182,6 +185,9 @@ export default function RemediationPage({ persona, sel, scope, liveRisks, liveSc
                     <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Test Stub</p>
                     <pre className="bg-gray-50 text-gray-700 text-xs p-4 rounded-xl overflow-x-auto font-mono leading-relaxed border border-gray-100">{r.testCode}</pre>
                   </>
+                )}
+                {r.fixReason && (
+                  <p className="text-xs text-gray-600">Fix {r.fixOrder}: {r.fixReason}</p>
                 )}
                 {r.desc && (
                   <p className="text-xs text-gray-500 italic border-l-4 border-blue-200 pl-3">{r.desc}</p>

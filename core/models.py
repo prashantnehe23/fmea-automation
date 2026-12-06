@@ -213,3 +213,5 @@ class RemediationResult(BaseModel):
     applied: bool = False
     chain_weight: int = 0            # B-079: sum of the RPN of the exploit chains this finding is on, before the fixes
     chain_weight_after: int = 0      # B-079: the same on the in-memory rescan of the patched code
+    fix_order: int = 0               # B-079: 1-based position in which this fix was applied (greedy marginal)
+    fix_reason: str = ""              # B-079: what the fix removes, e.g. "removes 3 chains worth 640 plus its own 280"

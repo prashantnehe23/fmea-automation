@@ -1,7 +1,7 @@
 """B-079 (d): what is done with the chains: Turtle export, ranking of fixes by chain weight, before/after in the in-memory rescan.
 
   AC1  the Turtle export of chains is byte-stable across identical rescans, and is served by a route that is in the policy tables
-  AC2  the remediator applies fixes in the order of chain weight (then RPN); with no chains the order is unchanged
+  AC2  the remediator applies fixes in chain order (greedy marginal since phase e); with no chains the order is unchanged
   AC3  each fix reports the chain weight of its finding before and after the in-memory rescan
 (The diagram is tested in frontend/src/__tests__/ChainDiagram.test.jsx.)
 """
@@ -103,11 +103,12 @@ def rescan(monkeypatch, risks, chains=None):
     monkeypatch.setattr(pipeline, "run_fmea", lambda *a, **k: {"risks": risks, "failures": [], "chains": chains})
 
 
-def test_fixes_are_applied_by_chain_weight_then_rpn(fixes, monkeypatch):
-    rows = [scenario(1, "Alone", 300), scenario(2, "OnChainLow", 100), scenario(3, "OnChainHigh", 120)]
+def test_a_finding_that_breaks_a_chain_goes_before_a_standalone_finding_it_outvalues(fixes, monkeypatch):
+    """(The ordering rule of phase d, chain weight first, was replaced by the greedy marginal order in phase e; see test_b079e_fix_order.py.)"""
+    rows = [scenario(1, "Alone", 150), scenario(2, "OnChainLow", 100), scenario(3, "OnChainHigh", 120)]
     rescan(monkeypatch, [r for _, _, r in rows])
     remediator.apply_and_rescan([f for f, _, _ in rows], [p for _, p, _ in rows], [r for _, _, r in rows], "code", chains={"chains": [chain(2, 3, rpn=200)]})
-    assert fixes == ["OnChainHigh", "OnChainLow", "Alone"]
+    assert fixes == ["OnChainHigh", "Alone", "OnChainLow"]
 
 
 def test_without_chains_the_order_is_by_rpn_as_before(fixes, monkeypatch):
