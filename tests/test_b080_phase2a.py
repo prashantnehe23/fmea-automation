@@ -7,7 +7,6 @@ B-080 phase 2a — the `crypto` stage: the model's context pass and the OSV enri
 """
 import json
 import re
-import socket
 from types import SimpleNamespace as NS
 
 import pytest
@@ -186,8 +185,7 @@ def test_with_the_network_closed_the_lookup_degrades_and_the_scan_goes_on(monkey
     def refuse(*a, **k):
         calls.append(1)
         raise OSError("network closed")
-    monkeypatch.setattr(socket, "socket", refuse)
-    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    monkeypatch.setattr(osv.urllib.request, "urlopen", refuse)      # the network is simulated: tests never make a real call
     monkeypatch.delenv("FMEA_OSV_LOOKUP", raising=False)
     result = osv.enrich(inventory()["assets"])
     assert result["status"] == "unavailable" and result["advisories"] == [] and result["reason"] and len(calls) == 1   # one attempt

@@ -19,3 +19,6 @@ Rollback: revert the commit.
 | Sinks (gin `c.Query` and `URL.Query()` are not SQL sinks) | `test_sinks` |
 | Broken Go does not raise | `test_broken_go_does_not_raise_and_other_languages_are_unaffected` |
 Full suite 1413 passed (8 new; all 8 failed before). pip-audit on requirements.txt: no known vulnerabilities; abi3 wheels exist for manylinux and macOS arm64. Container image: **not built locally (no Docker daemon in this session); the CI "Container image builds and passes the smoke test" check covers it.** Known limits: see ADR-025 addendum.
+
+## Rider (tagged B-080): tests never reach the network
+`tests/conftest.py` autouse fixture `_no_outbound_urlopen` refuses `urllib.request.urlopen` to any host but loopback unless a test patches it. Check: with the guard raising a non-catchable `BaseException`, the full suite (1413) passes except its own three guard tests, so no test makes an outbound call (two did: the OSV network-closed test now simulates the closed network at `urlopen`, and the register-severity scan test turns the lookup off since scoring is its subject). Tests: `tests/test_b080_no_network.py`.
