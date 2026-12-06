@@ -23,6 +23,7 @@ from core.llm import extract_json_text
 from core.untrusted import model_data_block
 
 CHUNK = 60
+PROMPT_VERSION = hashlib.sha256(__import__("pathlib").Path(__file__).read_bytes()).hexdigest()[:8]    # a changed prompt or rule never reuses a stored answer
 MAX_PATH = 4
 RETRIES = 1
 MAX_TOKENS = 6000
@@ -227,18 +228,45 @@ def _triples(tags: dict, edges: list[dict], chains: list[dict]) -> list[tuple]:
     return triples
 
 
-def link(nodes: list[dict], files: dict, ask, chunk: int = CHUNK) -> tuple[dict, dict]:
+def nodes_from(failures: list, risks: list) -> list[dict]:
+    """The linker's input from a scan's findings and their scores (same order). A finding without a valid id is left out."""
+    from core.findings import _ID
+    nodes = []
+    for f, r in zip(failures, risks):
+        if not _ID.fullmatch(f.finding_id or ""):
+            continue
+        steps = [f"{s.file}:{s.lines} {s.action}: {s.quote}" for s in f.exploit_path]
+        nodes.append({"id": f.finding_id, "title": f.failure_mode, "severity": min(10, max(1, r.severity)), "occurrence": min(10, max(1, r.occurrence)),
+                      "detectability": min(10, max(1, r.detection)),
+                      "summary": "\n".join(x for x in [f"Trigger: {f.trigger}", "Attack chain: " + " -> ".join(f.attack_chain), f"Evidence: {f.evidence or ''}"] + steps if x)})
+    return nodes
+
+
+def empty(status: str) -> tuple[dict, dict]:
+    return ({"status": status, "tags": {}, "edges": [], "chains": [], "triples": []},
+            {"considered": 0, "matched": 0, "rejected_by_verifier": 0, "rejected_by_caps": 0, "rejected_output": 0})
+
+
+def link(nodes: list[dict], files: dict, ask, chunk: int = CHUNK, unit=None) -> tuple[dict, dict]:
     """(result, stats). `nodes`: [{id, title, summary, severity, occurrence, detectability}]; `files`: {path: text}; `ask(prompt, max_tokens)`: the model.
+    `unit(key, compute)` wraps each chunk's model call (the scan passes its checkpoint); `compute()` returns (tags or None, rejected).
     The result is what the scan stores under "chains"; the stats are what it stores under "chains_stats"."""
+    if len(nodes) < 2:
+        return empty("none")                                    # nothing to link: no model call
+    unit = unit or (lambda key, compute: compute())
     chunks = [nodes[i:i + chunk] for i in range(0, len(nodes), chunk)]
-    answers = parallel.ordered_map(lambda c: tag_chunk(c, ask), chunks)
+    answers = parallel.ordered_map(lambda c: unit(f"chunk:{_digest(*sorted(n['id'] for n in c))}:{PROMPT_VERSION}", lambda: tag_chunk(c, ask)), chunks)
+    known = {n["id"] for n in nodes}
     tags: dict = {}
     dropped = 0
     for part, failed in answers:
-        tags.update(part or {})
+        tags.update({k: v for k, v in (part or {}).items() if k in known})
         dropped += failed
     edges, chains, stats = compose(tags, {n["id"]: n for n in nodes}, files)
     stats["rejected_output"] = dropped
     triples = _triples(tags, edges, chains)
     result = {"status": "partial" if dropped else "ok", "tags": tags, "edges": edges, "chains": chains, "triples": [list(x) for x in triples]}
     return result, stats
+
+
+TAG_TYPE = tuple[dict | None, int]                              # what one chunk's model call returns, for the checkpoint store

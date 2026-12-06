@@ -11,7 +11,7 @@ const partial = {
   ...complete,
   budget_reached: true,
   budget_message: 'The spend limit of $5.00 was reached.',
-  stages_not_run: ['actuary', 'sre', 'validator', 'llm_judge', 'registry', 'eval'],
+  stages_not_run: ['actuary', 'sre', 'validator', 'llm_judge', 'linker', 'registry', 'eval'],
 };
 const NOTICE = /Stopped at spend ceiling/;
 
@@ -25,7 +25,7 @@ describe('A partial (budget-stopped) scan, B-094', () => {
 
   it('lists the stages that did not run', () => {
     render(<ScanComplete result={partial} />);
-    for (const label of ['Risk scoring', 'Remediation plans', 'Validation', 'Quality review', 'Saving to the project registry', 'Evaluation']) {
+    for (const label of ['Risk scoring', 'Remediation plans', 'Validation', 'Quality review', 'Exploit chains', 'Saving to the project registry', 'Evaluation']) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(screen.queryByText('System map')).not.toBeInTheDocument();      // that stage ran

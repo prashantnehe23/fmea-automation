@@ -10,6 +10,7 @@ export const STAGE_LABEL = {
   sre: 'Remediation plans',
   validator: 'Validation',
   llm_judge: 'Quality review',
+  linker: 'Exploit chains',
   registry: 'Saving to the project registry',
   eval: 'Evaluation',
 };

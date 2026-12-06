@@ -15,3 +15,7 @@
 - [x] Tests first (`tests/test_b079c1_chain_linker.py`, fixtures `tests/chain_fixtures.py`).
 - [x] `core/chain_linker.py`: `tag_chunk`, `match_edges`, `compose`, `chain_scores`, `link`.
 - [ ] c2: stage "linker" in STAGES, `result["chains"]`/`result["chains_stats"]`, partial result, estimate (+1 call per 60 findings), progress label.
+
+## Phase (c2) the "linker" stage (done)
+- [x] Tests first (`tests/test_b079c2_linker_stage.py`, 14): stage position, result keys, spend stop before and inside the call, cancel, degrade, invalid answers, checkpoint resume, estimate, serialisation.
+- [x] `STAGES` gains "linker" (after llm_judge, before registry); `workflows/fmea_pipeline.py::_link_findings`; `core/chain_linker.nodes_from/empty/link(unit=)`; `partial_result.build` keeps chains when the stage finished; `core/estimate.py` +1 call per 60 findings; front-end stage label.

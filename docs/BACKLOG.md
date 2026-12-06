@@ -2139,7 +2139,7 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 
 **Acceptance criteria:**
 - [x] ADR-037 (revised) and ADR-040 accepted before implementation (engineer, 2026-12-05; ADR-037 decision 6 changed: synthetic fixtures now, real repositories with the B-046 baselines later)
-- [ ] Every edge/chain is a validated triple with confidence and file:line evidence stored (test) *(phase a, schema level, vocabulary 0.6.0: `tests/test_ontology.py` chain tests; storage by the linker in phase c); c1: triples are built and validated by the linker module (`test_every_edge_and_chain_is_a_validated_triple_with_confidence_and_evidence`); stored in the scan result by c2)*
+- [x] Every edge/chain is a validated triple with confidence and file:line evidence stored (test) *(phase a, schema level, vocabulary 0.6.0: `tests/test_ontology.py` chain tests; storage by the linker in phase c); c1: triples are built and validated by the linker module (`test_every_edge_and_chain_is_a_validated_triple_with_confidence_and_evidence`); stored in the scan result by c2)* *(c2, 2026-12-06: the scan stores them in `result["chains"]["triples"]`, `tests/test_b079c2_linker_stage.py::test_the_scan_result_carries_chains_and_their_counters`)*
 - [x] LLM output violating the schema is rejected and retried, never stored (negative test) *(c1, 2026-12-06: `tests/test_b079c1_chain_linker.py`, 6 invalid shapes, one retry, nothing stored)*
 - [ ] Turtle export of chains is byte-stable across identical rescans (test)
 - [x] *(phase b, 2026-12-06)* Go in the tree-sitter code index, `tree-sitter-go==0.25.0` pinned (`tests/test_b079b_go_index.py`, fixtures `tests/fixtures/code_index_go/`)

@@ -15,7 +15,7 @@ from core.models import ControlAssessment, FailureMode, RemediationPlan, RiskSco
 from core.providers import provider_for_model
 
 # The pipeline's stages in order: the one list used by the pipeline's progress announcements and by `stages_not_run`.
-STAGES = ["paths", "surveyor", "saboteur", "controls", "root_cause", "crypto", "actuary", "sre", "validator", "llm_judge", "registry", "eval"]
+STAGES = ["paths", "surveyor", "saboteur", "controls", "root_cause", "crypto", "actuary", "sre", "validator", "llm_judge", "linker", "registry", "eval"]
 _FINDING_LISTS = ("failures", "controls", "risks", "root_causes", "remediations", "validations")
 
 
@@ -80,4 +80,5 @@ def build(exc: BaseException, progress: ScanProgress, code: str, scope: dict | N
         "model_replies_cut": get_salvage_count(), "model": get_model_name(), "provider": provider_for_model(get_model_name()),
         "remediation_limit": {"limit": 0, "skipped": []},
         "budget_reached": True, "budget_message": str(exc), "stages_not_run": progress.stages_not_run(),
+        **{k: local[k] for k in ("chains", "chains_stats") if k in local},       # B-079: only when the linker stage finished
     }
