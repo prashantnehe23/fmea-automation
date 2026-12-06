@@ -1,6 +1,6 @@
 # ADR-045: Agent Decision Trace, Per-Agent Performance and Fixture Evals
 
-**Status:** Draft (awaiting the engineer)  **Date:** 2026-12-06  **Backlog:** B-098 (feeds B-072, B-067, B-068, B-052)  **Builds on:** [ADR-032](ADR-032-model-selection-and-evals.md) (our own evals), [ADR-036](ADR-036-model-call-record-and-replay.md) (replay), [ADR-043](ADR-043-scan-stage-checkpoints-and-resume.md) (stage names from `STAGES`, prompt-version digest), [ADR-042](ADR-042-scans-as-durable-jobs.md) (jobs), [ADR-026](ADR-026-deployment-model.md) (one install, customer's own key, code stays on the install)
+**Status:** Accepted (engineer, 2026-12-06; answers under Decided)  **Date:** 2026-12-06  **Backlog:** B-098 (feeds B-072, B-067, B-068, B-052)  **Builds on:** [ADR-032](ADR-032-model-selection-and-evals.md) (our own evals), [ADR-036](ADR-036-model-call-record-and-replay.md) (replay), [ADR-043](ADR-043-scan-stage-checkpoints-and-resume.md) (stage names from `STAGES`, prompt-version digest), [ADR-042](ADR-042-scans-as-durable-jobs.md) (jobs), [ADR-026](ADR-026-deployment-model.md) (one install, customer's own key, code stays on the install)
 
 ## Context
 The engineer wants to understand how each agent performs and why a finding looks the way it does. What exists:
@@ -51,3 +51,12 @@ What is missing: the decisions themselves. The raw and repaired model output, wh
 5. **External export.** Keep OTLP export as a later item (the shape allows it), or never?
 6. **The judge is advisory.** Never a gate for a release or a default model; shown with that label. OK?
 7. **Split of fixtures.** Enforce the development and held-out split only once there are about ten fixtures (proposed), or tag from the start?
+
+## Decided (engineer, 2026-12-06)
+1. Members of a project and administrators see their own project's traces and finding chains; the Agent performance page is for administrators and security leads.
+2. Retention is `trace_retention_days`, default 180, and a project's traces are deleted with the project.
+3. The engineer signs off a sample of the labels.
+4. Live evals are manual only, run before merging a prompt or model change, under a per-run ceiling, with the per-agent delta in the pull request. Nothing is scheduled.
+5. An OTLP export may come later, so the shape stays compatible; nothing is built now.
+6. The judge is advisory only and never a gate.
+7. The development and held-out split is enforced from about ten fixtures.

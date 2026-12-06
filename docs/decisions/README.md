@@ -57,4 +57,4 @@ is reversed, a new ADR supersedes it rather than editing the old one.
 | [ADR-042](ADR-042-scans-as-durable-jobs.md) | Scans as Durable Jobs with One Id and a Bounded Queue | Accepted | 2026-12-05 |
 | [ADR-043](ADR-043-scan-stage-checkpoints-and-resume.md) | Scan Stage Checkpoints and Resume | Accepted | 2026-12-06 |
 | [ADR-044](ADR-044-spend-limits-by-key-owner.md) | Spend Limits by Key Owner, Cost Prediction, Warnings and Continuing Budget-Stopped Scans | Accepted | 2026-12-06 |
-| [ADR-045](ADR-045-agent-decision-trace-and-fixture-evals.md) | Agent Decision Trace, Per-Agent Performance and Fixture Evals | Draft | 2026-12-06 |
+| [ADR-045](ADR-045-agent-decision-trace-and-fixture-evals.md) | Agent Decision Trace, Per-Agent Performance and Fixture Evals | Accepted | 2026-12-06 |
