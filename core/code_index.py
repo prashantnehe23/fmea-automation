@@ -2,7 +2,7 @@
 core/code_index.py — B-036 (ADR-025): a thin code index built on tree-sitter.
 
 Given {path: source text} it extracts symbols, call edges with receiver-aware resolution, HTTP/main entry
-points and sinks for Python, Java, C# and TypeScript/JavaScript. It reads nothing but the text it is given
+points and sinks for Python, Java, C#, TypeScript/JavaScript and Go (B-079, ADR-037). It reads nothing but the text it is given
 (no file system, no network), so it works on a stored scan snapshot and on hostile code alike.
 
 Call resolution: the receiver's type is inferred from constructor calls, field/local/parameter declarations
@@ -21,7 +21,8 @@ from pathlib import PurePosixPath
 import tree_sitter as ts
 
 _EXT = {".py": "python", ".java": "java", ".cs": "csharp", ".ts": "typescript", ".tsx": "typescript",
-        ".js": "typescript", ".jsx": "typescript", ".mjs": "typescript", ".cjs": "typescript"}
+        ".js": "typescript", ".jsx": "typescript", ".mjs": "typescript", ".cjs": "typescript",
+        ".go": "go"}
 _PARSERS: dict[str, ts.Parser] = {}
 
 
@@ -35,6 +36,9 @@ def _parser(lang: str) -> ts.Parser:
             language = g.language()
         elif lang == "csharp":
             import tree_sitter_c_sharp as g
+            language = g.language()
+        elif lang == "go":
+            import tree_sitter_go as g
             language = g.language()
         else:
             import tree_sitter_typescript as g
@@ -119,12 +123,13 @@ class CodeIndex:
 
 FUNCTION_NODES = {"python": {"function_definition"}, "java": {"method_declaration", "constructor_declaration"},
                   "csharp": {"method_declaration", "constructor_declaration"},
-                  "typescript": {"function_declaration", "method_definition"}}
+                  "typescript": {"function_declaration", "method_definition"},
+                  "go": {"function_declaration", "method_declaration"}}
 CLASS_NODES = {"python": {"class_definition"}, "java": {"class_declaration", "interface_declaration"},
-               "csharp": {"class_declaration"}, "typescript": {"class_declaration"}}
+               "csharp": {"class_declaration"}, "typescript": {"class_declaration"}, "go": {"type_spec"}}
 CALL_NODES = {"python": {"call"}, "java": {"method_invocation", "object_creation_expression"},
               "csharp": {"invocation_expression", "object_creation_expression"},
-              "typescript": {"call_expression", "new_expression"}}
+              "typescript": {"call_expression", "new_expression"}, "go": {"call_expression"}}
 HTTP_VERBS = {"get", "post", "put", "delete", "patch", "head", "options", "route", "api_route", "all"}
 JAVA_MAPPINGS = {"GetMapping", "PostMapping", "PutMapping", "DeleteMapping", "PatchMapping", "RequestMapping"}
 CS_MAPPINGS = {"HttpGet", "HttpPost", "HttpPut", "HttpDelete", "HttpPatch", "Route"}
@@ -138,6 +143,9 @@ SQL_NAMES = {"execute", "executemany", "executescript", "executeQuery", "execute
 FILE_NAMES = {"write_text", "write_bytes", "writeFileSync", "writeFile", "appendFileSync", "appendFile", "readFileSync",
               "readFile", "unlink", "unlinkSync", "createWriteStream", "createReadStream"}
 COMMAND_NAMES = {"execSync", "spawn", "spawnSync", "execFile", "execFileSync"}
+GO_VERBS = JAXRS_VERBS | {"Any"}                               # gin and echo route methods
+GO_SQL = {"Query", "QueryRow", "QueryContext", "QueryRowContext", "Exec", "ExecContext"}
+GO_DB_TYPES = {"DB", "Tx", "Conn", "Stmt", "Pool"}             # database/sql, sqlx, pgxpool receivers
 _THIS = {"self", "this"}
 
 
@@ -151,6 +159,11 @@ def _simple_type(text: str) -> str:
     for cut in ("<", "[", "?", "("):
         t = t.split(cut)[0]
     return t.split(".")[-1].strip()
+
+
+def _go_type(text: str) -> str:
+    """`*pkg.Foo`, `[]*Foo` -> `Foo`."""
+    return _simple_type(text.strip().lstrip("*&[] "))
 
 
 def _first_string(node) -> str:
@@ -187,7 +200,7 @@ def _handler_name(node) -> str:
         return "<anonymous>"
     if node.type == "identifier":
         return _text(node)
-    if node.type in ("attribute", "member_expression", "member_access_expression"):
+    if node.type in ("attribute", "member_expression", "member_access_expression", "selector_expression"):
         return _text(node).split(".")[-1]
     if node.type in ("call", "call_expression", "invocation_expression"):
         fn = node.child_by_field_name("function")
@@ -223,6 +236,11 @@ def call_info(lang: str, node):
         if fn is not None and fn.type == "member_access_expression":
             return _text(fn.child_by_field_name("name")), fn.child_by_field_name("expression"), "call"
         return _text(fn), None, "call"
+    if lang == "go":
+        fn = node.child_by_field_name("function")
+        if fn is not None and fn.type == "selector_expression":
+            return _text(fn.child_by_field_name("field")), fn.child_by_field_name("operand"), "call"
+        return _text(fn), None, "call"
     if t == "new_expression":
         return _simple_type(_text(node.child_by_field_name("constructor"))), None, "new"
     fn = node.child_by_field_name("function")
@@ -233,6 +251,10 @@ def call_info(lang: str, node):
 
 def sink_kind(lang: str, name: str, receiver_text: str, kind: str) -> str | None:
     q = "new" if kind == "new" else receiver_text.replace(" ", "")
+    if lang == "go":                                   # SQL sinks are typed (see _Resolver.visit)
+        if q in ("os", "ioutil") and name in {"ReadFile", "WriteFile", "Open", "Create", "OpenFile", "Remove", "RemoveAll"}:
+            return "file"
+        return "command" if q == "exec" and name in {"Command", "CommandContext"} else None
     if name in SQL_NAMES:
         return "sql"
     if lang == "typescript" and name in {"all", "get", "run", "iterate"} and "prepare(" in q:
@@ -262,6 +284,10 @@ def _initialiser_type(lang: str, node) -> str:
         return ""
     if node.type in ("object_creation_expression", "new_expression"):
         return call_info(lang, node)[0]
+    if lang == "go":
+        if node.type == "unary_expression":                # &T{}
+            return _initialiser_type(lang, node.children[-1])
+        return _go_type(_text(node.child_by_field_name("type"))) if node.type == "composite_literal" else ""
     if lang == "python" and node.type == "call":
         fn = node.child_by_field_name("function")
         return _simple_type(_text(fn)) if fn is not None else ""
@@ -307,6 +333,22 @@ def declarations(lang: str, node):
                     yield _text(d.child_by_field_name("name")), (init if declared in ("var", "", "implicit_type") else declared) or init, t == "field_declaration"
         elif t == "parameter":
             yield _text(node.child_by_field_name("name")), _simple_type(_text(node.child_by_field_name("type"))), False
+    elif lang == "go":
+        if t in ("parameter_declaration", "field_declaration"):         # also the method receiver and struct fields
+            typ = _go_type(_text(node.child_by_field_name("type")))
+            for n in (c for c in node.children if c.type in ("identifier", "field_identifier")):
+                yield _text(n), typ, t == "field_declaration"
+        elif t == "short_var_declaration":
+            left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+            for name_node, value in zip(left.named_children, right.named_children):
+                if name_node.type == "identifier":
+                    yield _text(name_node), _initialiser_type(lang, value), False
+        elif t == "var_spec":
+            declared = _go_type(_text(node.child_by_field_name("type")))
+            value = node.child_by_field_name("value")
+            values = value.named_children if value is not None else []
+            for i, name_node in enumerate(c for c in node.children if c.type == "identifier"):
+                yield _text(name_node), declared or (_initialiser_type(lang, values[i]) if i < len(values) else ""), False
     else:
         if t == "public_field_definition":
             declared = _simple_type(_text(node.child_by_field_name("type")))
@@ -322,6 +364,13 @@ def declarations(lang: str, node):
 
 
 # ── Indexing ──────────────────────────────────────────────────────────────────
+
+def _go_receiver_type(node) -> str:
+    """The type a Go method is declared on, empty for a plain function."""
+    receiver = node.child_by_field_name("receiver")
+    decl = next((c for c in receiver.children if c.type == "parameter_declaration"), None) if receiver is not None else None
+    return _go_type(_text(decl.child_by_field_name("type"))) if decl is not None else ""
+
 
 class _FileScan:
     """Pass 1 over one file: its symbols, classes, field types and file-level variable types."""
@@ -342,8 +391,11 @@ class _FileScan:
             classes = classes + [name]
         elif t in FUNCTION_NODES[self.lang]:
             name = _text(node.child_by_field_name("name"))
-            self.symbols.append(Symbol(self.rel, name, "method" if classes else "function",
-                                       node.start_point[0] + 1, classes[-1] if classes else ""))
+            owner = _go_receiver_type(node) if self.lang == "go" else (classes[-1] if classes else "")
+            self.symbols.append(Symbol(self.rel, name, "method" if owner else "function", node.start_point[0] + 1, owner))
+        elif self.lang == "go" and t == "import_spec":
+            name = _text(node.child_by_field_name("name")) or _first_string(node).split("/")[-1]
+            self.file_vars[name] = f"@call:{name}"          # a package name: its calls are external
         for decl_name, typ, is_field in declarations(self.lang, node):
             if not typ:
                 continue
@@ -421,6 +473,13 @@ class _Resolver:
             obj, attr = node.child_by_field_name("object"), _text(node.child_by_field_name("attribute"))
         elif t == "member_expression":
             obj, attr = node.child_by_field_name("object"), _text(node.child_by_field_name("property"))
+        elif t == "selector_expression":
+            obj, attr = node.child_by_field_name("operand"), _text(node.child_by_field_name("field"))
+            base = self.receiver_type(obj)
+            if base[0] == "repo":
+                typ = self.project.fields.get(base[1], {}).get(attr)
+                return self._category(typ) if typ else ("unknown", "")
+            return ("external", "") if base[0] == "external" else ("unknown", "")
         elif t in ("member_access_expression", "field_access"):
             obj = node.child_by_field_name("expression") or node.child_by_field_name("object")
             attr = _text(node.child_by_field_name("name") or node.child_by_field_name("field"))
@@ -572,6 +631,8 @@ class _Resolver:
         elif self.lang == "typescript" and t == "if_statement":
             if "require.main" in _text(node.child_by_field_name("condition")):
                 self._entry("main", "<main>", "", line)
+        elif self.lang == "go" and t == "function_declaration" and _text(node.child_by_field_name("name")) == "main":
+            self._entry("main", "main", "", line)
         elif self.lang in ("java", "csharp") and t == "method_declaration":
             if _text(node.child_by_field_name("name")) in ("main", "Main") and "static" in _text(node)[:80]:
                 self._entry("main", _text(node.child_by_field_name("name")), "", line)
@@ -591,6 +652,30 @@ class _Resolver:
             self._entry("http", _text(handler) if handler.type == "identifier" else "<anonymous>",
                         _text(named[0]).strip("\"'`"), node.start_point[0] + 1, owner)
 
+    def _go_route(self, node, name: str, receiver) -> None:
+        """net/http HandleFunc/Handle (also "GET /x" patterns) and gin/echo GET/POST/... on a router or group variable."""
+        args = node.child_by_field_name("arguments")
+        named = [c for c in args.children if c.is_named] if args is not None else []
+        if len(named) < 2 or "string" not in named[0].type:
+            return
+        route, owner = _first_string(named[0]), _text(receiver) if receiver is not None and receiver.type == "identifier" else ""
+        if name in ("HandleFunc", "Handle"):
+            route = route.split(" ", 1)[-1]
+            valid = route.startswith("/")
+        else:
+            valid = name in GO_VERBS and (route.startswith("/") or (route == "" and any(m[0] == owner for m in self.mounts)))
+        if valid:
+            self._entry("http", _handler_name(named[-1]), route, node.start_point[0] + 1, owner)
+
+    def _go_group(self, node) -> None:
+        """api := r.Group("/api"): the prefix is applied through the mount table."""
+        left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+        call = right.named_children[0] if right is not None and right.named_children else None
+        if call is not None and call.type == "call_expression" and left.named_children:
+            name, receiver, _ = call_info("go", call)
+            if name == "Group" and receiver is not None and receiver.type == "identifier":
+                self.mounts.append((_text(left.named_children[0]), _first_string(call.child_by_field_name("arguments")), _text(receiver)))
+
     # traversal -------------------------------------------------------------------
     def visit(self, node) -> None:
         t, lang = node.type, self.lang
@@ -603,6 +688,8 @@ class _Resolver:
             self._method_entry(node)
         if lang == "csharp" and t == "variable_declarator":
             self._csharp_group(node)
+        if lang == "go" and t == "short_var_declaration":
+            self._go_group(node)
 
         if t in CLASS_NODES[lang]:
             self.classes.append(_text(node.child_by_field_name("name")))
@@ -630,6 +717,10 @@ class _Resolver:
             sink = sink_kind(lang, name, _text(receiver) if receiver is not None else "", kind)
             if sink:
                 self.sinks.append(Sink(self.rel, sink, line, name))
+            if lang == "go":
+                if not sink and name in GO_SQL and receiver is not None and self.receiver_type(receiver)[1] in GO_DB_TYPES:
+                    self.sinks.append(Sink(self.rel, "sql", line, name))
+                self._go_route(node, name, receiver)
             if lang == "typescript" and t == "call_expression":
                 self._ts_route(node, name, receiver)
             if lang == "csharp" and name in CS_MINIMAL:

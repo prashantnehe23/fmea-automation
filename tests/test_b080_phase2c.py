@@ -107,6 +107,7 @@ def test_register_severities_are_untouched_the_rating_never_reaches_scoring(monk
         assert "quantum" not in (root / path).read_text(encoding="utf-8").lower()
     from core.github_fetcher import file_block
     from test_finding_lifecycle import Harness, failure
+    monkeypatch.setenv("FMEA_OSV_LOOKUP", "0")                                  # scoring is the subject here; no advisory lookup
     h = Harness(monkeypatch, tmp_path)
     result = h.scan([failure("Something")], code="\n\n".join(file_block(p, t) for p, t in REPO.items()))
     assert result["crypto_inventory"]["quantum_exposure"]                       # rated high or medium, and yet:

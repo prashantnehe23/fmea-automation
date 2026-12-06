@@ -68,6 +68,7 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-093 93b | Design / Build / Verify | ADR-029 amendment accepted; deterministic floors (9/9/9/9/8) and steering tripwire in the PR check; also fixed a KeyError in the phase-1 crypto gate; G-2 closed; B-093 complete |
 | 2026-12-05 | B-079 | Select | ADR-037 accepted (engineer; decision 6: synthetic fixtures now, real repositories with B-046 later); B-079 approved P1; plan sent to the anchor |
 | 2026-12-06 | B-079 (a) | Build / Verify | ADR-037 amended (exact match, chains in snapshot, tree-sitter-go); vocabulary 0.6.0: ChainEdge, chain predicates, required evidence/confidence on edges, trust-boundary rename |
+| 2026-12-06 | B-079 (b) | Build / Verify | Go in the code index (tree-sitter-go 0.25.0 pinned): symbols, field-based calls, net/http, gin, echo entry points, sinks; ADR-025 addendum |
 | 2026-12-06 | B-074 | Build / Verify | core/parallel.py ordered_map (FMEA_BATCH_CONCURRENCY, default 3) in surveyor, saboteur, controls; 5 batches 2.00 s -> 0.40 s on a fixture; order identical to sequential |
 | 2026-12-06 | B-071 | Design | ADR-043 Draft (checkpoints keyed by STAGES, per-batch units, manual resume on the same job, inputs hash) sent to the anchor; no code until accepted |
 | 2026-12-06 | B-071 | Build / Verify | ADR-043 accepted; core/checkpoints.py, migration 6, POST /api/scans/{id}/resume, api/scan_body.py; all 7 criteria proven by tests/test_b071_checkpoints.py |
