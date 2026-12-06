@@ -21,13 +21,13 @@ from __future__ import annotations
 import hashlib
 import re
 
-STATES = ("new", "confirmed", "fix_candidate", "fixed", "regressed", "accepted", "unresolved")
+STATES = ("new", "confirmed", "fix_candidate", "fixed", "regressed", "accepted", "unresolved", "dismissed")
 # Findings the saboteur is asked to reproduce on every scan while their weakness is still in the code
 EXPECTED_STATES = frozenset({"new", "confirmed", "regressed", "accepted", "unresolved"})
 # States a scan may move to fix_candidate when it no longer reproduces the finding
 FIXABLE_BY_SCAN = frozenset({"new", "confirmed", "regressed"})
 # States a person may set by hand
-MANUAL_TARGETS = frozenset({"fixed", "confirmed", "accepted"})
+MANUAL_TARGETS = frozenset({"fixed", "confirmed", "accepted", "dismissed"})      # dismissed: "Not a real finding" (B-068, ADR-019 amendment)
 
 MIN_QUOTE_CHARS = 20
 _PATH_REF = re.compile(r"[\w./\\-]+\.\w{1,8}:\d+(?:\s*-\s*\d+)?")

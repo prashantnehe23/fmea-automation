@@ -3,8 +3,7 @@ core/agent_performance.py — B-098 phase 3 (ADR-045): how each agent performs o
 
 Per agent and per (model, prompt version): scans, time, cost, repair and truncation rates, warnings, and the scores (the rule
 evaluator's and the fixtures'; the judge model's are shown, labelled advisory, and never raise a flag). A drop in the rule or
-fixture score between one version and the next of at least `agent_regression_drop` (0.10) is flagged. Outcome rates (B-068) are
-None until that item is built.
+fixture score between one version and the next of at least `agent_regression_drop` (0.10) is flagged. Outcome rates (B-068) are added per version when people have decided findings or fixes.
 """
 
 from __future__ import annotations
@@ -12,8 +11,9 @@ from __future__ import annotations
 import statistics
 from datetime import datetime, timedelta
 
+from core import outcomes
 from core.settings import get_setting
-from memory import agent_score_store, trace_store
+from memory import agent_score_store, outcome_store, trace_store
 
 STAGE_AGENT = {"controls": "controls_assessor", "sre": "sre_agent"}          # span stage -> the name the evaluator scores by
 
@@ -65,6 +65,12 @@ def performance(agent: str | None = None, model: str | None = None, days: int = 
             "judge_score": _mean([r["score"] for r in g["scores"]["judge"]]),
         })
     drop = float(get_setting("agent_regression_drop") or 0.10)
+    accepted = outcomes.by_agent(outcome_store.events(None, days))                      # B-068: what people decided, per agent, model and prompt version
+    by_key = {(STAGE_AGENT.get(o["agent"], o["agent"]), o["model"], o["prompt_version"]): o for o in accepted}
+    for name, versions in by_agent.items():
+        for v in versions:
+            o = by_key.get((name, v["model"], v["prompt_version"]))
+            v["triage"], v["fix"] = (o["triage"], o["fix"]) if o else (None, None)
     agents = []
     for name, versions in sorted(by_agent.items()):
         versions.sort(key=lambda v: v["first"] or "")
@@ -73,7 +79,7 @@ def performance(agent: str | None = None, model: str | None = None, days: int = 
             days_.setdefault(r["created_at"][:10], []).append(r["score"])
         agents.append({"agent": name, "versions": versions, "regression": _regression(versions, drop),
                        "trend": [{"day": d, "rule_score": _mean(v), "n": len(v)} for d, v in sorted(days_.items())]})
-    return {"days": days, "drop_threshold": drop, "agents": agents, "judge_is_advisory": True, "outcomes": None}
+    return {"days": days, "drop_threshold": drop, "agents": agents, "judge_is_advisory": True, "outcomes": accepted}
 
 
 def _regression(versions: list[dict], drop: float) -> dict | None:

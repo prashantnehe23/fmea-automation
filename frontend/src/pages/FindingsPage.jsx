@@ -155,7 +155,8 @@ function Detail({ r, state, events, canDecide, onDecide, error, workspaceId, sca
           <div className="flex gap-2 mt-2">
             {state !== 'fixed' && <button type="button" onClick={() => onDecide('fixed')} className="text-xs font-semibold px-2 py-1 rounded-lg bg-green-50 text-green-700">Mark fixed</button>}
             {state !== 'accepted' && <button type="button" onClick={() => onDecide('accepted')} className="text-xs font-semibold px-2 py-1 rounded-lg bg-gray-100 text-gray-700">Accept risk</button>}
-            {state !== 'confirmed' && <button type="button" onClick={() => onDecide('confirmed')} className="text-xs font-semibold px-2 py-1 rounded-lg bg-red-50 text-red-700">Still present</button>}
+            {state !== 'confirmed' && <button type="button" onClick={() => onDecide('confirmed')} className="text-xs font-semibold px-2 py-1 rounded-lg bg-red-50 text-red-700">{state === 'dismissed' ? 'Reopen' : 'Still present'}</button>}
+            {state !== 'dismissed' && <button type="button" onClick={() => onDecide('dismissed')} className="text-xs font-semibold px-2 py-1 rounded-lg bg-gray-100 text-gray-700">Not a real finding</button>}
           </div>
         )}
         {error && <p role="alert" className="text-xs text-red-600 mt-1">{error}</p>}
@@ -174,6 +175,7 @@ export default function FindingsPage({ scope, sel, liveRisks, liveDbScanId, hier
   const [filters, setFilters] = useState({ priority: 'all', domain: 'all', source: 'all' });
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const [showDismissed, setShowDismissed] = useState(false);       // B-068: findings a person called "not a real finding" are hidden by default
 
   // A different project starts clean: no carried-over selection, filters, history or message
   useEffect(() => {
@@ -191,8 +193,10 @@ export default function FindingsPage({ scope, sel, liveRisks, liveDbScanId, hier
   const states = Object.fromEntries((data?.findings ?? []).map(f => [f.finding_id, f.state]));
   const selected = risks.find(r => idOf(r) === selectedKey) ?? null;
   const domains = [...new Set(risks.map(r => r.root_cause ?? 'unclassified'))];
-  const shown = filterFindings(risks, filters, states).sort(byPriorityThenRpn);
-  const watch = watchlist([...risks]);
+  const dismissedCount = risks.filter(r => states[idOf(r)] === 'dismissed').length;
+  const visible = showDismissed ? risks : risks.filter(r => states[idOf(r)] !== 'dismissed');
+  const shown = filterFindings(visible, filters, states).sort(byPriorityThenRpn);
+  const watch = watchlist([...visible]);
 
   const decide = async state => {
     setError('');
@@ -244,6 +248,12 @@ export default function FindingsPage({ scope, sel, liveRisks, liveDbScanId, hier
                     <option value="fmea">Found here</option>
                     <option value="imported">Imported</option>
                   </select>
+                  {dismissedCount > 0 && (
+                    <label className="text-xs text-gray-600 flex items-center gap-1">
+                      <input type="checkbox" checked={showDismissed} onChange={e => setShowDismissed(e.target.checked)} />
+                      Show dismissed ({dismissedCount})
+                    </label>
+                  )}
                 </div>
                 <ul className="space-y-1.5">
                   {shown.map(r => <Row key={r.id} r={r} selected={idOf(r) === selectedKey} onSelect={x => pick(idOf(x))} />)}

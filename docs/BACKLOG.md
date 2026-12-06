@@ -842,16 +842,18 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Built (2026-12-06):** `core/logs.py` (`FMEA_LOG_JSON=1` for JSON lines; `scan_failed`: one record per failed scan job with job, run, project, stage, error code, exception class and our own source line, never the exception text), `core/ops.py` (failures, provider status without keys, queue depth, last retention run, and the bundle built from a list of what to include), `api/routers/ops.py` (`GET /api/ops/summary`, `GET /api/ops/bundle`, permission `settings` = administrators), `frontend/src/pages/OperationsPage.jsx`. The optional metrics endpoint is not built.
 ---
 
-### B-068 · Outcome Signal from Human Decisions; Triage-Acceptance Metric `[ ]` APPROVED 2026-11-23 — P2 (metric part P1 for pilots), *ADR first (extends ADR-005)*
+### B-068 · Outcome Signal from Human Decisions; Triage-Acceptance Metric `[x]` BUILT 2026-12-06 (ADR-046 accepted) — APPROVED 2026-11-23 — P2 (metric part P1 for pilots), *ADR first (extends ADR-005)*
 
 **Why:** learning memory counts the system's own output (`memory/learning_memory.py`); human decisions in `finding_events`, `adjustments` and `audit_events` are never read back. The pilot's success metric, the share of findings accepted as real, cannot be computed in the product. Design review G9; Layer 1 of the System of Context target.
 
 **Scope:** ADR; outcome events derived from existing decisions (signal, source human / automated / self, confidence); per-project triage acceptance and fix acceptance on the Overview; learning memory weighted by outcome only after the ADR is accepted.
 
 **Acceptance criteria:**
-- [ ] ADR accepted
-- [ ] Confirm fixed, Still present, state changes, adjustments and fix decisions each produce one outcome event with the actor (tests)
-- [ ] The Overview shows triage acceptance and fix acceptance for the project, matching a hand count on a fixture (test)
+- [x] ADR accepted (ADR-046, engineer 2026-12-06; ADR-019 amended)
+- [x] Confirm fixed, Still present, state changes, adjustments and fix decisions each produce one outcome event with the actor (tests: `test_confirm_fixed_still_present_accepted_dismissed_and_reopened_each_produce_one_event_with_the_actor`, `test_an_adjustment_is_a_score_signal_against_the_score_the_actuary_gave`, `test_a_fix_decision_is_an_event_of_the_remediation_agent_with_the_person`, `test_a_chat_proposal_applied_or_dismissed_is_an_event_and_a_failed_apply_takes_its_event_back`)
+- [x] The Overview shows triage acceptance and fix acceptance for the project, matching a hand count on a fixture (tests: `test_the_projects_acceptance_matches_a_hand_count_with_the_latest_decision_per_finding`, `test_below_five_decided_findings_there_is_no_percentage`, frontend `Outcomes.test.jsx` "The Overview outcome numbers")
+
+**Built (2026-12-06):** `outcome_events` (migration 11), written where each decision is already recorded; the `dismissed` state ("Not a real finding", reopen to confirmed) with the findings list hiding it behind "Show dismissed"; `GET /api/projects/{id}/outcomes` (members) and `GET /api/outcomes/by-agent` (administrators and security leads); acceptance per agent version on the Agent performance page. Engineer's answers: no backfill (counts start the day it ships; agent numbers come from B-046/B-098 eval runs), no learning-memory weighting, the metric measures agents not people (no per-person view). Not done: the Overview's findings count and the navigation counts still include dismissed findings (only the findings list hides them).
 
 ---
 

@@ -30,7 +30,7 @@ export function AgentCard({ agent }) {
             <tr className="text-left text-gray-500">
               <th className="pr-3 py-1">Model</th><th className="pr-3">Prompt version</th><th className="pr-3">Scans</th><th className="pr-3">Time (s)</th>
               <th className="pr-3">Cost ($)</th><th className="pr-3">Repairs</th><th className="pr-3">Notices</th><th className="pr-3">Rule score</th>
-              <th className="pr-3">Fixture score</th><th title="The judge model's opinion: advisory, never a gate">Judge (advisory)</th>
+              <th className="pr-3">Fixture score</th><th className="pr-3" title="Share of findings people accepted as real, and of fixes accepted (from five decisions)">Accepted by people</th><th title="The judge model's opinion: advisory, never a gate">Judge (advisory)</th>
             </tr>
           </thead>
           <tbody>
@@ -39,7 +39,7 @@ export function AgentCard({ agent }) {
                 <td className="pr-3 py-1">{v.model}</td><td className="pr-3 font-mono">{v.prompt_version}</td><td className="pr-3">{v.scans}</td>
                 <td className="pr-3">{v.duration_ms == null ? '–' : num(v.duration_ms / 1000, 1)}</td><td className="pr-3">{num(v.cost_usd, 3)}</td>
                 <td className="pr-3">{pct(v.repair_rate)}</td><td className="pr-3">{v.warnings}</td><td className="pr-3">{num(v.rule_score)}</td>
-                <td className="pr-3">{num(v.fixture_score)}</td><td>{num(v.judge_score)}</td>
+                <td className="pr-3">{num(v.fixture_score)}</td><td className="pr-3">{accepted(v)}</td><td>{num(v.judge_score)}</td>
               </tr>
             ))}
           </tbody>
@@ -88,6 +88,9 @@ export function OpsSummary({ data }) {
     </div>
   );
 }
+
+const rate = m => (!m || m.too_few ? null : `${Math.round(m.rate * 100)}%`);
+const accepted = v => [rate(v.triage) && `findings ${rate(v.triage)}`, rate(v.fix) && `fixes ${rate(v.fix)}`].filter(Boolean).join(', ') || '–';
 
 export default function OperationsPage({ currentUser }) {
   const [perf, setPerf] = useState(null);

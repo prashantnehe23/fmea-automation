@@ -32,3 +32,7 @@ The scenario registry (ADR-003) locks scenario *names* and S/O/D scores so a res
 - **Fixed findings and fix candidates stay in the registry** (scores kept, used for matching and regression) and are offered to the model as anchors to report only if present again.
 - **Scan outcomes apply only if a finding is still in the state the scan started from,** so a person's decision made during a scan is never overwritten and two scans do not double-record. A cache hit also applies the rules (a revert to old code after a fix is a regression) and replaces the stale lifecycle fields stored with the cached result.
 - **`regressed` stays until a person acts** (mark fixed, accepted or confirmed).
+
+
+## Amendment 2026-12-06 (B-068, ADR-046): a person can say "not a real finding"
+A new state `dismissed`, set only by a person (`MANUAL_TARGETS`). A dismissed finding keeps its row and identity in the registry. A scan that reports it again leaves it dismissed; a scan that does not report it leaves it dismissed (it is not a fix candidate). The saboteur is not asked to reproduce it (it is not in `EXPECTED_STATES`) and it is not offered as a previous finding. The pull-request check treats it as known, so it is never reported as new. It is hidden from the default findings list and the project's counts, and a person can reopen it (to `confirmed`). Each change to and from `dismissed` is a lifecycle event and an outcome event (ADR-046).

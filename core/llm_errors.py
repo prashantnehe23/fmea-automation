@@ -27,7 +27,7 @@ def scan_error_event(exc: BaseException) -> dict:
         return {"stage": "error", "msg": f"{exc} Nothing more was spent. Raise the limit in Settings (administrators) or scan fewer files.",
                 "code": "budget_reached", "action": None}
     if isinstance(exc, ProviderBlocked):
-        log.warning("provider blocked a scan: %s", exc)
+        log.debug("provider blocked a scan")                      # B-067: the record is core/logs.py::scan_failed (code provider_blocked)
         return {"stage": "error", "msg": blocked_message(exc, "scan"), "code": "provider_blocked",
                 "action": "choose_model"}
     log.debug("scan failed: %s", type(exc).__name__)          # B-067: the record is core/logs.py::scan_failed, and no exception text is logged

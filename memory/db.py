@@ -450,6 +450,14 @@ def _migrate_10_agent_scores(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _migrate_11_outcome_events(conn: sqlite3.Connection) -> None:
+    """B-068 (ADR-046): one event per human or lifecycle decision about a finding. Nothing is backfilled."""
+    from memory import outcome_store
+    for statement in outcome_store._DDL.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
 MIGRATIONS = [
     migrations.Migration(1, "baseline schema", _migrate_1_baseline, atomic=False),     # manages its own transaction (the scenarios rebuild)
     migrations.Migration(2, "scan_jobs and spend_log tables", _migrate_2_job_and_spend_tables),
@@ -461,6 +469,7 @@ MIGRATIONS = [
     migrations.Migration(8, "pr_check_config.time_budget_s", _migrate_8_pr_check_time_budget),
     migrations.Migration(9, "trace_spans and trace_events", _migrate_9_agent_trace),
     migrations.Migration(10, "agent_scores and eval_runs", _migrate_10_agent_scores),
+    migrations.Migration(11, "outcome_events", _migrate_11_outcome_events),
 ]
 
 
@@ -778,6 +787,10 @@ def update_scenario_embedding(
             conn.close()
 
 
+from core import outcomes                       # noqa: E402  (B-068)
+from memory import outcome_store           # noqa: E402
+
+
 def set_scenario_state(workspace_id: int, finding_id: str, state: str, scan_id: int | None = None,
                        actor: str | None = None, note: str = "", only_if_state: str | None = None) -> bool:
     """Move a finding to a new lifecycle state and record who or which scan caused it (B-031).
@@ -797,6 +810,11 @@ def set_scenario_state(workspace_id: int, finding_id: str, state: str, scan_id: 
             conn.execute("INSERT INTO finding_events (workspace_id, scenario_id, failure_mode, from_state, to_state,"
                          " scan_id, actor, note, at, finding_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (workspace_id, row["id"], row["failure_mode"], row["state"], state, scan_id, actor, note, now, finding_id))
+            signal = outcomes.lifecycle_signal(row["state"], state, actor)             # B-068: the outcome of this decision, in the same transaction
+            if signal:
+                polarity, source = outcomes.SIGNALS[signal]
+                outcome_store.insert(conn, workspace_id, finding_id, signal, polarity, source, actor, {}, scan_id=scan_id,
+                                     trace_kind="item_created", confidence=1.0 if source == "human" else 0.5)
             conn.commit()
             return True
         finally:
@@ -1007,10 +1025,31 @@ def save_adjustment(
                 (workspace_id, failure_mode, new_s, new_o, new_d, new_rpn,
                  justification, datetime.now().isoformat(), source or "manual", flagged, adjusted_by, finding_id),
             )
+            if finding_id:                                           # B-068: a person's score decision, against the score the actuary gave
+                base = _score_before_adjustment(conn, workspace_id, finding_id)
+                if base is not None:
+                    bs, bo, bd = base
+                    signal = "score_kept" if (bs, bo, bd) == (new_s, new_o, new_d) else "score_raised" if new_rpn > bs * bo * bd else "score_lowered"
+                    outcome_store.insert(conn, workspace_id, finding_id, signal, outcomes.SIGNALS[signal][0], "human", adjusted_by,
+                                         outcomes.detail(severity=new_s, occurrence=new_o, detection=new_d, rpn=new_rpn, from_severity=bs,
+                                                         from_occurrence=bo, from_detection=bd, from_rpn=bs * bo * bd),
+                                         agent="actuary", trace_kind="score_set")
             conn.commit()
             return cur.lastrowid  # type: ignore[return-value]
         finally:
             conn.close()
+
+
+def _score_before_adjustment(conn, workspace_id: int, finding_id: str) -> tuple[int, int, int] | None:
+    """The score a person's adjustment is measured against: what the actuary recorded in the trace, else the registry's scores."""
+    row = conn.execute("SELECT detail FROM trace_events WHERE workspace_id=? AND finding_id=? AND kind='score_set' ORDER BY id DESC LIMIT 1",
+                       (workspace_id, finding_id)).fetchone()
+    if row and row[0]:
+        d = json.loads(row[0])
+        if all(k in d for k in ("severity", "occurrence", "detection")):
+            return d["severity"], d["occurrence"], d["detection"]
+    row = conn.execute("SELECT severity, occurrence, detection FROM scenarios WHERE workspace_id=? AND finding_id=?", (workspace_id, finding_id)).fetchone()
+    return (row[0], row[1], row[2]) if row else None
 
 
 def _only_finding_id(workspace_id: int, failure_mode: str) -> str | None:
@@ -1572,6 +1611,15 @@ def decide_proposal(proposal_id: int, new_status: str, result: dict | None = Non
                 (new_status, json.dumps(result) if result is not None else None,
                  datetime.now().isoformat(), decided_by, proposal_id),
             )
+            if cur.rowcount == 1 and new_status in ("applied", "dismissed"):     # B-068: a person decided a chat proposal
+                row = conn.execute("SELECT p.finding_id, t.workspace_id FROM chat_proposals p JOIN chat_threads t ON t.id = p.thread_id WHERE p.id=?",
+                                   (proposal_id,)).fetchone()
+                if row and row[0]:
+                    signal = "proposal_applied" if new_status == "applied" else "proposal_dismissed"
+                    from core.checkpoints import prompt_version
+                    from core.llm import get_model_name
+                    outcome_store.insert(conn, row[1], row[0], signal, outcomes.SIGNALS[signal][0], "human", decided_by,
+                                         outcomes.detail(proposal_id=proposal_id), agent="chat", model=get_model_name(), prompt_version=prompt_version())
             conn.commit()
             return cur.rowcount == 1
         finally:
@@ -1580,6 +1628,7 @@ def decide_proposal(proposal_id: int, new_status: str, result: dict | None = Non
 
 def reopen_proposal(proposal_id: int) -> None:
     """Undo a claim when applying failed, so the user can retry."""
+    outcome_store.remove_proposal_event(proposal_id)
     with _lock:
         conn = get_db()
         try:
@@ -1842,6 +1891,7 @@ def _delete_traces_of_projects(project_ids: list[int]) -> None:
         workspace_id = workspace_id_for_project(project_id)
         if workspace_id is not None:
             trace_store.delete_for_workspace(workspace_id)
+            outcome_store.delete_for_workspace(workspace_id)                  # B-068: the project's outcomes go with it
 
 
 def delete_project(project_id: int) -> None:
