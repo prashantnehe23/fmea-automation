@@ -2116,6 +2116,7 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 - [ ] Every edge/chain is a validated triple with confidence and file:line evidence stored (test) *(phase a, schema level, vocabulary 0.6.0: `tests/test_ontology.py` chain tests; storage by the linker in phase c)*
 - [ ] LLM output violating the schema is rejected and retried, never stored (negative test)
 - [ ] Turtle export of chains is byte-stable across identical rescans (test)
+- [x] *(phase b, 2026-12-06)* Go in the tree-sitter code index, `tree-sitter-go==0.25.0` pinned (`tests/test_b079b_go_index.py`, fixtures `tests/fixtures/code_index_go/`)
 - [ ] Each **synthetic** fixture repo reproduces its labelled findings with correct file:line evidence (tests); the advisory-labelled public repositories are evaluated later with the B-046 baselines
 - [ ] Linker composes at least one multi-finding chain per synthetic fixture, rejects a planted impossible edge (negative control), and reproduces the retagged-action chain (positive control)
 - [ ] Chain scoring and cut-point ranking per ADR-037; remediator orders fixes by chain weight; before/after in in-memory rescan
