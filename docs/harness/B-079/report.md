@@ -77,3 +77,27 @@ ADR-037 decision 4 is amended with the dated decision and the reason. `core/chai
 Only ci_release exceeds its highest member; the other two equal it (that member already has the chain's maximum S and D and the lowest O). The chain RPN is now never below the highest member's unless S or D come from different members with a lower O elsewhere.
 B-061 follow-up: `core.findings.failure_from_stored` restores the stored `finding_id` (valid ids only) and replaces `FailureMode(**stored)` in `memory/analysis_cache.py`, `memory/workspace_store.py`, `api/routers/remediation.py` (two sites) and `workflows/fmea_pipeline.py` (imported findings). Tests: `tests/test_b061_finding_id_round_trip.py` (9; with the helper reverted at the cache and route sites 3 fail). I did not put the id into `FailureMode`'s coercion: the saboteur builds findings from model output with `FailureMode(**item)`, so a model-written `finding_id` would be kept by the registry matcher ("a carried id is kept"); the constructor still ignores it (tested).
 Fix ordering (sum or max of chain RPN) is unchanged, pending the engineer.
+
+## Amendment 2026-12-06 (e): fix order is greedy marginal (engineer decision, ADR-037 decision 5 amended)
+`core/chain_linker.fix_order` / `fix_reason`; `agents/remediator.apply_and_rescan` applies fixes in that order; `RemediationResult` gains `fix_order` and `fix_reason`; the remediation page lists results in fix order with the reason. The phase-d rule (chain weight first) is replaced; its test now states the new behaviour (`test_a_finding_that_breaks_a_chain_goes_before_a_standalone_finding_it_outvalues`).
+| Criterion | Evidence |
+|---|---|
+| A hub on overlapping chains is counted once after it is fixed | `test_a_hub_on_overlapping_chains_is_counted_once_after_it_is_fixed` (hub removes 2 chains worth 580; the next finding on the shared chain removes only the chain still standing) |
+| A standalone high RPN is not starved by a weak chain | `test_a_standalone_high_rpn_finding_is_not_starved_by_a_weak_chain` |
+| Deterministic; no chains = old order | `test_the_order_is_deterministic_for_ties_and_for_any_chain_order`, `test_without_chains_the_order_is_the_old_rpn_order_with_input_order_for_ties` (3 shapes), `test_without_chains_the_remediator_order_is_the_old_one` |
+| Each fix says what it removes | `test_each_fix_says_what_it_removes`, `test_the_remediator_applies_fixes_in_greedy_order_and_reports_what_each_removes`, vitest `RemediationOrder.test.jsx` |
+| Numbers | below; `test_greedy_never_removes_less_than_the_other_rules_after_the_first_pick_and_wins_on_overlap`, `test_greedy_matches_the_best_order_for_one_pick_by_brute_force` |
+Negative control: counting a chain again after it is broken fails 2 tests.
+Tie-break: own RPN, then input order (not finding_id) so that with no chains the order equals the old stable RPN order exactly.
+
+**Risk removed after the first k fixes** (own RPN of the fixed findings plus the RPN of the chains they break; chain RPN with the minimum rule):
+| scenario (standing total) | k | own RPN only (before B-079) | (a) chain weight first | (c) own + chain weight, once | (d) greedy |
+|---|---|---|---|---|---|
+| ci_release (1931) | 1 / 3 / 5 | 833 / 1541 / 1931 | 833 / 1541 / 1931 | 833 / 1541 / 1931 | 833 / 1541 / 1931 |
+| web_admin (1073) | 1 / 3 / 5 | 540 / 948 / 1073 | same | same | 540 / 948 / 1073 |
+| data_export (886) | 1 / 3 / 5 | 576 / 886 / 886 | same | same | 576 / 886 / 886 |
+| hub, added (1830) | 1 | 500 | 700 | 700 | 700 |
+| hub, added | 2 | 700 | 1000 | 1000 | **1200** |
+| hub, added | 3 | 1500 | 1100 | 1500 | 1500 |
+| hub, added | 5 | 1690 | 1270 | 1690 | 1690 |
+The three fixtures have one chain each, so every rule gives the same numbers there; they cannot tell the rules apart. The added "hub" scenario (seven findings, three overlapping chains of RPN 300, 280, 100, one standalone finding with RPN 500; in `tests/test_b079e_fix_order.py`) can. Findings: (a) is worse than the old own-RPN order after 3 and 5 fixes (1100 against 1500, 1270 against 1690) because it leaves the standalone 500 until last; (c) matches greedy after 1, 3 and 5 but is behind after 2 (1000 against 1200) because it counts the already-broken chain of the next hub member again; greedy is best at every k shown (and equals the brute-force best for one pick on every scenario). The hub scenario is invented to exercise overlap; no real scan has been measured.

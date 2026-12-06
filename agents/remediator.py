@@ -19,7 +19,7 @@ import re
 from core import budget
 from core.actions import plan_actions
 from core.untrusted import code_block, model_data_block
-from core.chain_linker import chain_weights
+from core.chain_linker import chain_weights, fix_order, fix_reason
 from core.llm import call_llm, extract_json_text
 from core.models import FailureMode, RemediationPlan, RemediationResult, RiskScore
 
@@ -164,7 +164,8 @@ def apply_and_rescan(
     chains: dict | None = None,
 ) -> list[RemediationResult]:
     """
-    For each failure mode (sorted by the weight of the exploit chains it is on, then by RPN, descending; B-079):
+    For each failure mode (in greedy marginal order: the one whose fix removes the most remaining RPN, its own plus the chains it
+    breaks that no earlier fix has broken; with no chains, by RPN descending; B-079):
       1. Generate a fix via LLM.
       2. Apply the patched_snippet into the accumulated code string.
     Then run the full FMEA pipeline on the patched code.
@@ -175,10 +176,9 @@ def apply_and_rescan(
     from workflows.fmea_pipeline import run_fmea
 
     weight = chain_weights(chains)
-    indexed = sorted(
-        enumerate(zip(failures, plans, risks)),
-        key=lambda x: (-weight.get(x[1][0].finding_id, 0), -x[1][2].rpn),
-    )
+    steps = fix_order([r.rpn for r in risks], [f.finding_id for f in failures], chains)
+    indexed = [(s["index"], (failures[s["index"]], plans[s["index"]], risks[s["index"]])) for s in steps]
+    explained = {s["index"]: (n, fix_reason(s)) for n, s in enumerate(steps, 1)}
 
     remediation_map: dict[str, RemediationResult] = {}
     patched_code = original_code
@@ -219,7 +219,7 @@ def apply_and_rescan(
 
     # Fill in after_rpn and rpn_delta
     final: list[RemediationResult] = []
-    for failure, _, risk in [t for _, t in sorted(indexed, key=lambda x: x[0])]:
+    for orig_index, (failure, _, risk) in sorted(indexed, key=lambda x: x[0]):
         res = remediation_map.get(failure.failure_mode)
         if res is None:
             res = RemediationResult(
@@ -232,6 +232,8 @@ def apply_and_rescan(
             "rpn_delta": res.before_rpn - after,
             "chain_weight": weight.get(failure.finding_id, 0),
             "chain_weight_after": new_weights.get(failure.failure_mode, 0),
+            "fix_order": explained[orig_index][0],
+            "fix_reason": explained[orig_index][1],
         })
         final.append(res)
 
