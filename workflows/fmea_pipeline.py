@@ -13,7 +13,7 @@ from agents.scenario_linkage import run_scenario_linkage
 from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
-from core import budget, chain_linker, checkpoints, crypto_scan, crypto_stage, parallel, partial_result, trace
+from core import agent_scores, budget, chain_linker, checkpoints, crypto_scan, crypto_stage, parallel, partial_result, trace
 from core.job_context import ScanCommitError
 from core.partial_result import ScanProgress
 from core.line_numbers import number_lines
@@ -478,6 +478,7 @@ def _run_fmea(
                 [failures[k] for k in sorted(top)], [risks[k] for k in sorted(top)],
                 [validations[k] for k in sorted(top)], [remediations[k] for k in sorted(top)])), list[JudgeVerdict])
     progress.record(judge_verdicts=judge_verdicts)
+    agent_scores.record_scan(evaluation, judge_verdicts)                          # B-098 phase 2: kept per agent with the model and prompt digest
 
     # ── Exploit chains (B-079, ADR-037): one model call per chunk of findings tags them, the rest is deterministic ──────────
     progress.enter("linker")
