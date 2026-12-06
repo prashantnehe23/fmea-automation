@@ -59,7 +59,7 @@ async def submit_remediation(req: RemediateRequest, request: Request):
         yield sse_event({"stage": "init", "msg": "Auto-remediation started"})
 
         try:
-            failures = [FailureMode(**f) for f in result.get("failures", [])]
+            failures = [FailureMode(**f).model_copy(update={"finding_id": f.get("finding_id", "")}) for f in result.get("failures", [])]     # B-079: the model drops the id on construction
             risks    = [RiskScore(**r)   for r in result.get("risks", [])]
             plans    = [RemediationPlan(**p) for p in result.get("remediations", [])]
         except Exception as exc:
@@ -80,7 +80,7 @@ async def submit_remediation(req: RemediateRequest, request: Request):
         loop = asyncio.get_running_loop()
         fut  = loop.run_in_executor(
             None,
-            lambda: apply_and_rescan(failures, plans, risks, code, ws),
+            lambda: apply_and_rescan(failures, plans, risks, code, ws, chains=result.get("chains")),
         )
 
         while not fut.done():

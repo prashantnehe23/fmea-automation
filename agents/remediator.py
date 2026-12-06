@@ -19,6 +19,7 @@ import re
 from core import budget
 from core.actions import plan_actions
 from core.untrusted import code_block, model_data_block
+from core.chain_linker import chain_weights
 from core.llm import call_llm, extract_json_text
 from core.models import FailureMode, RemediationPlan, RemediationResult, RiskScore
 
@@ -160,9 +161,10 @@ def apply_and_rescan(
     risks: list[RiskScore],
     original_code: str,
     workspace=None,
+    chains: dict | None = None,
 ) -> list[RemediationResult]:
     """
-    For each failure mode (sorted by RPN descending):
+    For each failure mode (sorted by the weight of the exploit chains it is on, then by RPN, descending; B-079):
       1. Generate a fix via LLM.
       2. Apply the patched_snippet into the accumulated code string.
     Then run the full FMEA pipeline on the patched code.
@@ -172,10 +174,10 @@ def apply_and_rescan(
     """
     from workflows.fmea_pipeline import run_fmea
 
-    # Sort by RPN descending for application order
+    weight = chain_weights(chains)
     indexed = sorted(
         enumerate(zip(failures, plans, risks)),
-        key=lambda x: -x[1][2].rpn,
+        key=lambda x: (-weight.get(x[1][0].finding_id, 0), -x[1][2].rpn),
     )
 
     remediation_map: dict[str, RemediationResult] = {}
@@ -210,8 +212,10 @@ def apply_and_rescan(
         new_rpns: dict[str, int] = {
             r.failure_mode: r.rpn for r in new_result.get("risks", [])
         }
+        after = chain_weights(new_result.get("chains"))
+        new_weights: dict[str, int] = {f.failure_mode: after.get(f.finding_id, 0) for f in new_result.get("failures", [])}
     except Exception:
-        new_rpns = {}
+        new_rpns, new_weights = {}, {}
 
     # Fill in after_rpn and rpn_delta
     final: list[RemediationResult] = []
@@ -226,6 +230,8 @@ def apply_and_rescan(
         res = res.model_copy(update={
             "after_rpn": after,
             "rpn_delta": res.before_rpn - after,
+            "chain_weight": weight.get(failure.finding_id, 0),
+            "chain_weight_after": new_weights.get(failure.failure_mode, 0),
         })
         final.append(res)
 

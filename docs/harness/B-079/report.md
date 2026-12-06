@@ -46,3 +46,22 @@ Negative controls (module broken on purpose, tests failed): evidence check remov
 Negative controls: no checkpoint wrapper, 1 failed; a degrade handler that catches nothing, 1 failed. A defect found while writing this: my helper was first inserted between `@budget.guarded("scan")` and `run_fmea`, which removed the ceiling from scans; `test_every_model_calling_entry_point_runs_under_a_ceiling` caught it. Full suite 1493 passed; vitest PartialScan 4 passed.
 Behaviour notes: fewer than two scored findings make no model call (`status` "none"); an ordinary failure gives `status` "failed" with no detail in the result (it is logged); a spend stop before the stage ends the scan as a partial result without `chains`. Cost: one model call per chunk of at most 60 findings (the estimate counts it), plus one retry only when the first answer is invalid. No migration; stored tags of an earlier run are ignored for finding ids the scan does not have.
 Unverified: a real-model run of the tagging prompt (needs a key and the B-046 baselines; the fixtures use a scripted model), Turtle export, diagram, remediator ranking (phase d).
+
+## Phase (d): Turtle export, chain diagram, remediator ranking
+| Criterion | Evidence |
+|---|---|
+| Turtle of chains byte-stable across identical rescans | `test_the_turtle_export_is_byte_stable_across_identical_rescans` (two scans, and after the snapshot's JSON round trip), `test_the_turtle_export_does_not_depend_on_triple_order_and_parses_to_the_same_graph` (parsed by rdflib) |
+| Route in the policy tables, read-only, hidden from non-members | `test_the_chains_route_is_in_both_policy_tables`, `test_the_chains_route_serves_turtle_to_a_reader_and_hides_it_from_others`, plus the existing table-enumeration test |
+| Fixes ordered by chain weight, then RPN; unchanged without chains | `test_fixes_are_applied_by_chain_weight_then_rpn`, `test_without_chains_the_order_is_by_rpn_as_before`, `test_chain_weight_is_the_sum_of_the_rpn_of_the_chains_through_a_finding` |
+| Before/after chain weight on the in-memory rescan | `test_each_fix_reports_the_chain_weight_before_and_after_the_in_memory_rescan`, `test_a_rescan_that_still_has_the_chain_reports_its_new_weight` |
+| Diagram with per-edge evidence and confidence, in the scan view | vitest `ChainDiagram.test.jsx` (5) |
+A defect found on the way: `FailureMode(**stored)` drops `finding_id` (its input coercion keeps only known keys), so the remediation route would have matched no chain; the route restores the id (`test_the_remediation_route_gives_the_findings_their_ids_back_so_chain_weights_match`). The same loss may affect other readers of stored findings; not changed here.
+
+**Chain RPN against finding RPN (the three synthetic fixtures, model scripted):**
+| fixture | chain S·O·D | chain RPN | member RPNs | highest member | sum of members |
+|---|---|---|---|---|---|
+| ci_release (4 findings) | 9·4·7 | 252 | 384, 392, 315, 324 | 392 | 1415 |
+| web_admin (3) | 9·2·6 | 108 | 240, 270, 168 | 270 | 678 |
+| data_export (2) | 8·4·6 | 192 | 210, 288 | 288 | 498 |
+In all three the chain RPN is below every member's RPN, because Occurrence is the product of the members' occurrence/10 (4 findings with O 8, 8, 7, 9 give 4). A chain can exceed its members only when their weak points complement each other (one member with S 9 and D 2, another with S 2 and D 9, both O 8, give a chain 9·6·9 = 486 against 144 each). So under the accepted formula the chain RPN does not show "a chain is worse than its parts"; the ranking therefore uses the sum of chain RPN through a finding, which is about membership, not magnitude. For the engineer: whether chain Occurrence should shrink with length at all.
+Full suite: see the PR. Unverified: a real-model run; the ADR-032 eval suite criterion (no such runner exists for these fixtures; the fixtures run in the normal test suite; the public advisory repositories are evaluated with the B-046 baselines, as decided).

@@ -18,6 +18,7 @@
 import { useState, useRef } from 'react';
 import ScopeHeader from '../components/ScopeHeader';
 import PartialNotice, { isPartial } from '../components/PartialNotice';
+import ChainDiagram from '../components/ChainDiagram';
 import KeyStatus from '../components/KeyStatus';
 import FindingChanges from '../components/FindingChanges';
 import KpiRow from '../components/KpiRow';
@@ -249,6 +250,7 @@ export function ScanComplete({ result, repo, onContinue }) {
   return (
     <div className="mt-5 p-5 rounded-2xl border border-green-200 bg-green-50 space-y-3">
       <PartialNotice result={result} onContinue={onContinue} />
+      <ChainDiagram result={result} />
       {/* Source + registry badges */}
       <div className="flex flex-wrap items-center gap-2">
         {result?.model && <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white border border-green-200 text-green-700" title="The model that produced this result">{result.model}</span>}
