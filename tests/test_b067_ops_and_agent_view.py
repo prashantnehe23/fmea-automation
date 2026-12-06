@@ -34,7 +34,20 @@ def test_every_scan_failure_is_logged_once_with_run_id_project_stage_and_code_an
     assert line["event"] == "scan_failed" and line["run_id"] == r.run_id and line["level"] == "ERROR" and line["ts"]
 
 
-def test_a_budget_stop_and_a_provider_block_are_logged_with_their_codes(rig, monkeypatch, caplog):
+def test_a_provider_block_is_one_record_with_its_code_and_no_exception_text(rig, monkeypatch, caplog):
+    from core.provider_block import ProviderBlocked
+    def blocked(*a, **k):
+        raise ProviderBlocked("openai", "gpt-5.1", "saboteur")
+    monkeypatch.setattr(pipeline, "run_saboteur", blocked)
+    with caplog.at_level(logging.INFO):
+        job_id = rig.start()
+    records = [r for r in caplog.records if getattr(r, "event", None) == "scan_failed"]
+    assert [(r.job_id, r.code, r.exc_type, r.stage) for r in records] == [(job_id, "provider_blocked", "ProviderBlocked", "saboteur")]
+    assert "blocked the request" not in caplog.text and "gpt-5.1" not in caplog.text            # the exception's own text is not logged anywhere
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING and r.name.startswith("core.")] == []
+
+
+def test_a_budget_stop_is_a_partial_result_and_not_a_logged_failure(rig, monkeypatch, caplog):
     from core import budget
     def stop(*a, **k):
         raise budget.BudgetReached(f"The spend limit was reached {SECRET}")
