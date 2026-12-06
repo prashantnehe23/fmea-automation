@@ -22,8 +22,9 @@ from pydantic import BaseModel, Field
 from api.routers.scan import _refused
 from api.schemas import WorkspaceIn
 from api.sse import sse_event, stream_job
-from api.store import build_workspace, finish_scan_result
-from core import access, auth, budget, repo_credentials, scan_jobs
+from api import scan_body
+from api.store import build_workspace
+from core import access, auth, repo_credentials, scan_jobs
 from core.untrusted import sanitize_text
 from core.github_fetcher import RepoAccessError, fetch_contents, fetch_readme, list_repo, scan_repo
 from core.estimate import estimate_scan
@@ -178,25 +179,15 @@ async def github_scan(req: GithubScanRequest, request: Request):
             yield sse_event(refused, event="error")
             return
 
-        def body(job_id, on_progress):
-            result = budget.run_scan(req.max_spend_usd, ws, run_fmea,
-                code,
-                max_failure_modes=req.max_failure_modes,
-                force_rerun=req.force_rerun,
-                workspace=ws,
-                on_progress=on_progress,
-                scope=scope,
-                batches=scan_input.batch_codes,
-                discovery=req.discovery,
-            )
-            repo_info = {"owner": ref.owner, "repo": ref.repo, "branch": ref.branch, "files_scanned": len(fetched),
-                         "readme_used": bool(readme_text)}
-            return finish_scan_result(result, code, known_paths=fetched), {"repo": repo_info}
+        spec = scan_body.spec_for(req, ws, scope=scope, batches=scan_input.batch_codes, known_paths=fetched,
+                                  repo={"owner": ref.owner, "repo": ref.repo, "branch": ref.branch, "files_scanned": len(fetched),
+                                        "readme_used": bool(readme_text)})
+        body = scan_body.make("github_scan", code, spec, run_fmea)
 
         try:
             handle = scan_jobs.submit("github_scan", body, workspace_id=db.upsert_workspace(ws, created_by=request.state.user.get("id")) if ws else None,
                                       owner_id=(getattr(request.state, "user", None) or {}).get("id"),
-                                      source=code, workspace=req.workspace.model_dump() if req.workspace else None)
+                                      source=code, workspace=req.workspace.model_dump() if req.workspace else None, spec=spec)
         except scan_jobs.QueueFull as exc:
             yield sse_event({"stage": "error", "msg": str(exc), "code": "queue_full", "action": None}, event="error")
             return

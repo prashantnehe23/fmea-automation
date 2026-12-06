@@ -407,12 +407,29 @@ def _migrate_5_project_membership(conn: sqlite3.Connection) -> None:
                  " SELECT p.id, u.id, 'member', ? FROM projects p CROSS JOIN users u", (datetime.now().isoformat(),))
 
 
+def _migrate_6_scan_checkpoints(conn: sqlite3.Connection) -> None:
+    """B-071 (ADR-043): run state a failed scan resumes from, and the job fields that say so."""
+    for sql in ("ALTER TABLE scan_jobs ADD COLUMN attempt INTEGER DEFAULT 1",
+                "ALTER TABLE scan_jobs ADD COLUMN resumed_from_stage TEXT",
+                "ALTER TABLE scan_jobs ADD COLUMN run_json TEXT"):
+        conn.execute(sql)
+    conn.execute("""CREATE TABLE scan_checkpoints (
+        job_id      INTEGER NOT NULL,
+        stage       TEXT    NOT NULL,
+        key         TEXT    NOT NULL,
+        output_json TEXT    NOT NULL,
+        created_at  TEXT    NOT NULL,
+        PRIMARY KEY (job_id, stage, key)
+    )""")
+
+
 MIGRATIONS = [
     migrations.Migration(1, "baseline schema", _migrate_1_baseline, atomic=False),     # manages its own transaction (the scenarios rebuild)
     migrations.Migration(2, "scan_jobs and spend_log tables", _migrate_2_job_and_spend_tables),
     migrations.Migration(3, "projects.crypto_policy", _migrate_3_project_crypto_policy),
     migrations.Migration(4, "inventory_entries and inventory_rejections", _migrate_4_inventory_tables),
     migrations.Migration(5, "project membership, workspace-to-project link, token repository lists", _migrate_5_project_membership),
+    migrations.Migration(6, "scan_checkpoints and the job's attempt, resumed_from_stage and run_json", _migrate_6_scan_checkpoints),
 ]
 
 
