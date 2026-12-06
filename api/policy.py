@@ -16,11 +16,11 @@ from core import access, auth
 SESSION_COOKIE = "fmea_session"
 CSRF_HEADER, CSRF_VALUE = "x-requested-with", "fmea"
 
-ALL = {"read", "scan", "chat", "score", "hierarchy", "hierarchy_delete", "settings", "users", "pr_check", "ci_config"}
+ALL = {"read", "scan", "chat", "score", "hierarchy", "hierarchy_delete", "settings", "users", "pr_check", "ci_config", "observe"}
 TOKEN_PERMISSIONS = {"pr_check"}          # what an API token (CI) may do, and nothing else
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "admin":             ALL,
-    "security_engineer": {"read", "scan", "chat", "score", "hierarchy", "hierarchy_delete", "pr_check", "ci_config"},
+    "security_engineer": {"read", "scan", "chat", "score", "hierarchy", "hierarchy_delete", "pr_check", "ci_config", "observe"},
     "risk_manager":      {"read", "chat", "hierarchy", "hierarchy_delete"},
     "developer":         {"read", "scan", "chat", "hierarchy", "pr_check"},
     "viewer":            {"read"},
@@ -42,6 +42,9 @@ POLICY: dict[tuple[str, str], str] = {
     ("GET", "/api/scans/{scan_id}"): "read",
     ("GET", "/api/scans/{scan_id}/events"): "read",
     ("GET", "/api/scans/{scan_id}/trace"): "read",
+    ("GET", "/api/ops/summary"): "settings",
+    ("GET", "/api/ops/bundle"): "settings",
+    ("GET", "/api/agents/performance"): "observe",
     ("GET", "/api/workspace/{workspace_id}/findings/{finding_id}/chain"): "read",
     ("GET", "/api/scans/{scan_id}/chains.ttl"): "read",
     ("GET", "/api/workspace"): "read",
@@ -153,6 +156,9 @@ PROJECT_SCOPE: dict[tuple[str, str], str] = {
     ("GET", "/api/scans/{scan_id}"): "scan_id",
     ("GET", "/api/scans/{scan_id}/events"): "scan_id",
     ("GET", "/api/scans/{scan_id}/trace"): "scan_id",
+    ("GET", "/api/ops/summary"): "org",
+    ("GET", "/api/ops/bundle"): "org",
+    ("GET", "/api/agents/performance"): "org",
     ("GET", "/api/workspace/{workspace_id}/findings/{finding_id}/chain"): "workspace_id",
     ("GET", "/api/scans/{scan_id}/chains.ttl"): "scan_id",
     ("GET", "/api/workspace"): "list",

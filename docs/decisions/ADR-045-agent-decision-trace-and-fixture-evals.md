@@ -74,3 +74,8 @@ What is missing: the decisions themselves. The raw and repaired model output, wh
 - Live runs (`--mode live --model M --max-usd N`) need a ceiling and a model, run all fixtures under one spend tracker, never go above the platform's hard scan limit, and report the fixtures after the ceiling as `not_run`. The seeded repositories' live path is `benchmarks.run.run_once`. Manual only; nothing is scheduled.
 - Nine fixtures exist, so the development and held-out split is recorded (all `dev`) but not enforced; from ten, every fixture must be tagged and the gate uses the held-out ones only.
 - Not built here: the performance view and `GET /api/agents/performance` (phase 3), the pinned reference repository fixture (needs its B-073 recording, B-059).
+
+## As built, phase 3 (B-098 with B-067, 2026-12-06)
+- `GET /api/agents/performance?agent=&model=&days=` (permission `observe`, held by administrators and security engineers; `core/agent_performance.py`). Spans and scores are grouped by agent, model and prompt version, oldest version first; the agent names are the evaluator's (`controls_assessor`, `sre_agent`), matched to the stage names. The flag compares the newest version with the nearest earlier one that has the same kind of score, and only the rule and fixture scores count; the judge's score is shown labelled advisory. `outcomes` is null until B-068.
+- The Operations page (sidebar entry for administrators and security engineers) shows the agent cards to both and the install section (B-067: recent failures, provider status without keys, queue depth, the last retention run, the diagnostic bundle download) to administrators only.
+- A finding's detail has a "How this was produced" panel that loads the chain when opened.

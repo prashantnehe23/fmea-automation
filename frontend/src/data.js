@@ -53,6 +53,7 @@ export const PROCESS_STEPS = [
   { id: 'mitigations', label: 'Mitigations',       icon: '🛠️', step: 5 },
   { id: 'remediation', label: 'Auto-Remediation',  icon: '🔧', step: 6 },
   { id: 'dashboard',   label: 'Dashboard',         icon: '📈', step: 7 },
+  { id: 'ops',         label: 'Operations',        icon: '🧭', step: 8 },     // B-067, B-098: administrators and security engineers
 ];
 
 // B-054 step 1: what the left pane shows. Each entry opens its first page; the other pages of the group are tabs inside it.
@@ -61,6 +62,7 @@ export const NAV_GROUPS = [
   { id: 'scan',      label: 'Scan',     icon: '🔍', steps: ['scan'] },
   { id: 'findings',  label: 'Findings', icon: '🧾', steps: ['findings', 'scenarios', 'scoring'] },
   { id: 'fixes',     label: 'Fixes',    icon: '🛠️', steps: ['mitigations', 'remediation'] },
+  { id: 'ops',       label: 'Operations', icon: '🧭', steps: ['ops'], roles: ['admin', 'security_engineer'] },     // B-067, B-098 phase 3
 ];
 export const STEP_TAB_LABEL = {
   findings: 'Findings', scenarios: 'Scenarios', scoring: 'Scoring', mitigations: 'Fix actions', remediation: 'Auto-remediation',

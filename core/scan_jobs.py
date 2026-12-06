@@ -184,17 +184,29 @@ def _run(job_id: int, body, broker: Broker, future: Future, main: bool, source, 
         broker.publish(_error_event(exc), "error")
         future.set_exception(exc)
     except (Exception, ProviderBlocked, budget.BudgetReached) as exc:
-        import logging
-        logging.getLogger(__name__).warning("scan job %s failed: %s: %s", job_id, type(exc).__name__, exc, exc_info=True)
+        event = _error_event(exc)
         stage = getattr(exc, "step", None) or (seen[-1] if seen else "")
-        store.finish(job_id, "failed", error_stage=stage, error_message=_error_event(exc)["msg"], source=keep, workspace=workspace if keep else None)
-        broker.publish(_error_event(exc), "error")
+        _log_failure(job_id, stage, event, exc)                    # B-067: the one record of this failure
+        store.finish(job_id, "failed", error_stage=stage, error_message=event["msg"], source=keep, workspace=workspace if keep else None)
+        broker.publish(event, "error")
         future.set_exception(exc)
     finally:
         broker.close()
         checkpoints.end(job_id)
         job_context.unbind(token)
         job_context.forget(job_id)
+
+
+def _log_failure(job_id: int, stage: str, event: dict, exc: BaseException) -> None:
+    """One structured log record per failed scan: ids, project name, stage, error code. No exception text, code or key."""
+    from core import logs
+    job = store.get(job_id, with_result=False) or {}
+    project = ""
+    if job.get("workspace_id"):
+        from memory import trace_store
+        row = trace_store._read("SELECT customer, project FROM workspaces WHERE id=?", (job["workspace_id"],))
+        project = f"{row[0]['customer']} / {row[0]['project']}" if row else ""
+    logs.scan_failed(job_id, job.get("run_id"), project, stage, event.get("code") or "scan_failed", exc, job.get("kind") or "")
 
 
 def _keep_source(source: str | None) -> str | None:

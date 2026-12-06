@@ -691,13 +691,15 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [x] The eval suite (ADR-032) passes with B-079's synthetic fixtures included; report in `docs/harness/B-098/` *(moved from B-079)* — `tests/test_b098_agent_eval.py::test_the_eval_suite_passes_with_the_synthetic_fixtures_included_and_matches_the_stored_baseline`; report with the numbers in `docs/harness/B-098/report-phase2.md`
 - [x] A live eval run refuses to start without a spend ceiling and stops at it (test) — `tests/test_b098_agent_eval.py::test_a_live_run_refuses_to_start_without_a_ceiling_and_stops_at_it`, `test_a_live_run_never_goes_above_the_platforms_hard_limit`
 - [x] A prompt or model change shows a per-agent before/after delta (test on two recordings) — `tests/test_b098_agent_eval.py::test_a_prompt_or_model_change_shows_a_per_agent_delta_between_two_recordings` (two stored recordings of two models)
-- [ ] The Agent performance view shows per-agent trends and flags a drop, for administrators and security leads only (frontend and policy tests)
+- [x] The Agent performance view shows per-agent trends and flags a drop, for administrators and security leads only (frontend and policy tests) — `tests/test_b067_ops_and_agent_view.py::test_per_agent_trends_by_model_and_prompt_version_with_a_flag_for_a_drop`, `test_the_judge_alone_never_raises_a_flag_and_the_filters_narrow_the_view`, `test_the_performance_route_is_for_administrators_and_security_engineers_only`; frontend: `frontend/src/__tests__/OperationsPage.test.jsx` (the flag in words, the judge labelled advisory, the menu entry for administrators and security engineers only)
 
 **Order (lane R):** phase 1 with B-072, then phase 2, then B-068 (ADR first), then phase 3 with B-067. B-052's live model comparison uses the phase 2 runner and needs the engineer's keys and spend decision.
 
 **Phase 1 built (2026-12-06, with B-072):** `core/trace.py` (the only writer: ids, counts, numbers and two closed lists), `memory/trace_store.py` (tables `trace_spans`, `trace_events`; migration 9), spans written by `core/telemetry.py::agent_span`, decision events from the stage bodies of `workflows/fmea_pipeline.py`, repair and truncation counters in `core/llm.py`, `GET /api/scans/{id}/trace` and `GET /api/workspace/{id}/findings/{finding_id}/chain` (in `POLICY` and `PROJECT_SCOPE`), settings `trace_retention_days` (180) and `trace_baseline_factor` (3.0), the job's `warnings` and a `stage_warning` event on its progress stream, and a notice list on the scan page. Remaining in B-098: phase 2 (persisted rule and judge scores, the fixture eval runner) and phase 3 (the view, `GET /api/agents/performance`).
 
 **Phase 2 built (2026-12-06):** `memory/agent_score_store.py` and `core/agent_scores.py` (rule scores and judge verdicts per scan with model and prompt digest; numbers and flags only; the judge is advisory and `gate_scores` never returns it), migration 10 (`agent_scores`, `eval_runs`), `core/agent_eval.py` (replay and live runner, ceiling and platform hard limit, split rule from 10 fixtures, `compare`), `benchmarks/eval_fixtures.py` (the three B-079 chain repositories and the six seeded B-026 repositories, scored from a stored recording), `benchmarks/eval_baseline.json`, `scripts/agent_eval.py` (`python -m scripts.agent_eval`, `--mode live --model M --max-usd N`, `--compare A B`, `--write-baseline`). Remaining in B-098: phase 3 (the view).
+
+**Phase 3 built (2026-12-06, with B-067):** `core/agent_performance.py` (per agent, model and prompt version: scans, time, cost, repair and truncation rates, notices, rule, fixture and judge scores; a flag when the rule or fixture score falls by `agent_regression_drop` (0.10) from one version to the next; the judge never flags), `GET /api/agents/performance` (new permission `observe`: administrators and security engineers), the Operations page and the "How this was produced" panel on a finding (`GET /api/workspace/{id}/findings/{finding_id}/chain`). Outcome rates from B-068 appear when that item is built (`outcomes` is null until then). B-098 is complete except for the criteria that need the engineer's keys (a live eval) or the pinned repository's recording.
 
 ---
 
@@ -825,17 +827,19 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
-### B-067 · Operator Observability and Diagnostic Bundle `[ ]` APPROVED 2026-11-23 — P2
+### B-067 · Operator Observability and Diagnostic Bundle `[x]` APPROVED 2026-11-23 — P2 — built 2026-12-06 with B-098 phase 3
 
 **Why:** on a customer install the vendor has no visibility, and the admin has none either beyond product telemetry; the likely first incident (a provider key failing every PR check) would be found by users. Design review G7.
 
 **Scope:** structured JSON logs with run id; an admin-only operations page (recent failures, provider and key status, queue depth, retention runs); optional metrics endpoint; a downloadable diagnostic bundle with secrets and code removed.
 
 **Acceptance criteria:**
-- [ ] Every scan failure is logged once with run id, project, stage and error code, without code or keys (test)
-- [ ] The operations page shows the last failures and provider status to admins only (policy test)
-- [ ] The diagnostic bundle contains no key, token or source text (test with planted secrets)
+- [x] Every scan failure is logged once with run id, project, stage and error code, without code or keys (test) — `tests/test_b067_ops_and_agent_view.py::test_every_scan_failure_is_logged_once_with_run_id_project_stage_and_code_and_nothing_secret`
+- [x] The operations page shows the last failures and provider status to admins only (policy test) — `tests/test_b067_ops_and_agent_view.py::test_the_operations_summary_shows_failures_providers_queue_and_retention_to_administrators_only` (administrators only: 403 for security engineers, developers, risk managers, viewers; the route matrix tests cover it too); UI: `frontend/src/__tests__/OperationsPage.test.jsx`
+- [x] The diagnostic bundle contains no key, token or source text (test with planted secrets) — `tests/test_b067_ops_and_agent_view.py::test_the_diagnostic_bundle_holds_no_key_token_source_or_finding_text` (planted secrets)
 
+
+**Built (2026-12-06):** `core/logs.py` (`FMEA_LOG_JSON=1` for JSON lines; `scan_failed`: one record per failed scan job with job, run, project, stage, error code, exception class and our own source line, never the exception text), `core/ops.py` (failures, provider status without keys, queue depth, last retention run, and the bundle built from a list of what to include), `api/routers/ops.py` (`GET /api/ops/summary`, `GET /api/ops/bundle`, permission `settings` = administrators), `frontend/src/pages/OperationsPage.jsx`. The optional metrics endpoint is not built.
 ---
 
 ### B-068 · Outcome Signal from Human Decisions; Triage-Acceptance Metric `[ ]` APPROVED 2026-11-23 — P2 (metric part P1 for pilots), *ADR first (extends ADR-005)*

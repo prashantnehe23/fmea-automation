@@ -11,6 +11,7 @@ import ScopeHeader from '../components/ScopeHeader';
 import { PChip, DomainChip, CweChip } from '../components/Chip';
 import { ActionList } from './MitigationsPage';
 import FixPanel from '../components/FixPanel';
+import FindingChain from '../components/FindingChain';
 import { SCOPE_LABEL } from '../data';
 import { getSelectionLabel } from '../helpers';
 import { getFindings, setFindingState } from '../api';
@@ -159,6 +160,8 @@ function Detail({ r, state, events, canDecide, onDecide, error, workspaceId, sca
         )}
         {error && <p role="alert" className="text-xs text-red-600 mt-1">{error}</p>}
       </Section>
+
+      {r.finding_id && workspaceId && <FindingChain key={r.finding_id} workspaceId={workspaceId} findingId={r.finding_id} />}
     </section>
   );
 }
