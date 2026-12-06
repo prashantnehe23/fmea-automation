@@ -70,3 +70,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-06 | B-079 (a) | Build / Verify | ADR-037 amended (exact match, chains in snapshot, tree-sitter-go); vocabulary 0.6.0: ChainEdge, chain predicates, required evidence/confidence on edges, trust-boundary rename |
 | 2026-12-06 | B-079 (b) | Build / Verify | Go in the code index (tree-sitter-go 0.25.0 pinned): symbols, field-based calls, net/http, gin, echo entry points, sinks; ADR-025 addendum |
 | 2026-12-06 | B-074 | Build / Verify | core/parallel.py ordered_map (FMEA_BATCH_CONCURRENCY, default 3) in surveyor, saboteur, controls; 5 batches 2.00 s -> 0.40 s on a fixture; order identical to sequential |
+| 2026-12-06 | B-079 (c1) | Design / Build / Verify | design answered (product formula, two PRs, stage named linker); core/chain_linker.py with three synthetic fixtures, planted impossible edges, schema-violation retry; tag storage (Q1) with the engineer for c2 |
