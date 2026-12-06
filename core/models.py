@@ -211,3 +211,5 @@ class RemediationResult(BaseModel):
     test_description: str = ""       # plain-English: what the test verifies
     patched_snippet: str = ""        # complete fixed function/block (for in-memory apply)
     applied: bool = False
+    chain_weight: int = 0            # B-079: sum of the RPN of the exploit chains this finding is on, before the fixes
+    chain_weight_after: int = 0      # B-079: the same on the in-memory rescan of the patched code
