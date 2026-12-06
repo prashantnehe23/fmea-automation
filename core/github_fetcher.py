@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 from typing import NamedTuple
 
-from core.repo_credentials import token_for
+from core.repo_credentials import RepoNotAllowed, check_allowed, token_for
 from core.scan_scope import ScopeEntry, classify_tree, readme_path
 
 # ── File classification ────────────────────────────────────────────────────────
@@ -214,6 +214,10 @@ def list_repo(
     Falls back from 'main' to 'master' automatically.
     """
     ref = parse_github_url(url)
+    try:
+        check_allowed(ref.owner, ref.repo)               # B-064: a stored token limited to other repositories is not used for this one
+    except RepoNotAllowed as exc:
+        raise RepoAccessError("repo_not_allowed", str(exc)) from None
 
     if ref.branch in ("main", "master"):
         branch, data = _try_branches(ref.owner, ref.repo)

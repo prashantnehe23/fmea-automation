@@ -21,6 +21,8 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 
 import memory.db as db
+from core import access
+from memory import project_members as pm
 from api.schemas import PortfolioIn, ProjectIn, ProjectPatch, WorkspaceIn
 from core.workspace import WorkspaceContext, list_workspaces, save_workspace_metadata
 
@@ -40,22 +42,35 @@ def _ws_to_dict(ws: WorkspaceContext, workspace_id: int | None = None) -> dict:
     }
 
 
+def _visible_workspace(user, workspace_id: int | None) -> bool:
+    if access.is_admin(user):
+        return True
+    if workspace_id is None:
+        return False
+    _exists, project_id, created_by = pm.project_of_workspace(workspace_id)
+    if project_id is not None:
+        return access.role_on(user, project_id) is not None
+    return created_by is not None and created_by == user.get("id")
+
+
 @router.get("/api/workspace")
-async def list_ws():
-    """Return all saved workspaces with their DB ids."""
+async def list_ws(request: Request):
+    """Return the saved workspaces the person may see, with their DB ids (B-064: members only)."""
     results = []
     for ws in list_workspaces():
         try:
             ws_id = db.upsert_workspace(ws)
         except Exception:
             ws_id = None
-        results.append(_ws_to_dict(ws, ws_id))
+        if _visible_workspace(request.state.user, ws_id):
+            results.append(_ws_to_dict(ws, ws_id))
     return results
 
 
 @router.post("/api/workspace")
-async def upsert_ws(ws_in: WorkspaceIn):
+async def upsert_ws(ws_in: WorkspaceIn, request: Request):
     """Create or update a workspace. Returns the workspace with its id."""
+    access.check_workspace_names(request.state.user, ws_in.customer, ws_in.project, "write")
     ws = WorkspaceContext(
         customer=ws_in.customer,
         project=ws_in.project,
@@ -66,7 +81,7 @@ async def upsert_ws(ws_in: WorkspaceIn):
         customer_learning=ws_in.customer_learning,
     )
     save_workspace_metadata(ws)
-    workspace_id = db.upsert_workspace(ws)
+    workspace_id = db.upsert_workspace(ws, created_by=request.state.user.get("id"))
     return _ws_to_dict(ws, workspace_id)
 
 
@@ -115,9 +130,18 @@ async def delete_workspace_scenarios(workspace_id: int):
 # ── Portfolio / Project hierarchy (B-007) ─────────────────────────────────────
 
 @router.get("/api/portfolios")
-async def list_portfolios():
-    """Return all portfolios with nested projects."""
-    return db.list_portfolios()
+async def list_portfolios(request: Request):
+    """Return the portfolios with the projects the person may see (B-064): a portfolio shows when it has a visible project or none yet."""
+    user = request.state.user
+    visible = access.visible_project_ids(user)
+    if visible is None:
+        return db.list_portfolios()
+    out = []
+    for portfolio in db.list_portfolios():
+        projects = [p for p in portfolio["projects"] if p["id"] in visible]
+        if projects or not portfolio["projects"]:
+            out.append({**portfolio, "projects": projects})
+    return out
 
 
 @router.post("/api/portfolios", status_code=201)
@@ -132,22 +156,28 @@ async def create_portfolio(body: PortfolioIn):
 @router.delete("/api/portfolios/{portfolio_id}")
 async def delete_portfolio(portfolio_id: int):
     """Delete a portfolio and all its projects."""
+    project_ids = pm.projects_of_portfolio(portfolio_id)
     db.delete_portfolio(portfolio_id)
+    for project_id in project_ids:
+        pm.forget_project(project_id)
     return {"deleted": True, "portfolio_id": portfolio_id}
 
 
 @router.post("/api/portfolios/{portfolio_id}/projects", status_code=201)
-async def create_project(portfolio_id: int, body: ProjectIn):
-    """Create a project under a portfolio."""
+async def create_project(portfolio_id: int, body: ProjectIn, request: Request):
+    """Create a project under a portfolio. The person who creates it becomes its owner (B-064)."""
     if not body.name.strip():
         raise HTTPException(status_code=422, detail="Project name must not be blank")
-    return db.create_project(
+    created = db.create_project(
         portfolio_id=portfolio_id,
         name=body.name.strip(),
         repo_url=body.repo_url or None,
         business_tier=body.business_tier,
         user_type=body.user_type,
     )
+    if request.state.user.get("id") is not None:
+        pm.set_member(created["id"], request.state.user["id"], "owner")
+    return created
 
 
 @router.patch("/api/projects/{project_id}")
@@ -180,4 +210,5 @@ async def patch_project(project_id: int, body: ProjectPatch, request: Request):
 async def delete_project(project_id: int):
     """Delete a single project."""
     db.delete_project(project_id)
+    pm.forget_project(project_id)
     return {"deleted": True, "project_id": project_id}

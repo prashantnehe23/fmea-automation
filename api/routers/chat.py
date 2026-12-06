@@ -24,7 +24,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from api.sse import sse_event
-from core import budget
+from core import access, budget
 from core.chat import (
     ChatError, apply_proposal, chat_turn, dismiss_proposal, get_chat_history, prepare_turn, run_turn,
 )
@@ -69,8 +69,9 @@ class _Pump:
 
 
 @router.post("/api/chat")
-def post_chat(body: ChatRequest):
+def post_chat(body: ChatRequest, request: Request):
     """Blocking turn; runs in FastAPI's thread pool because the LLM call is synchronous."""
+    access.check_workspace(request.state.user, body.workspace_id, "write")       # B-064
     try:
         return chat_turn(body.workspace_id, body.message)
     except ChatError as exc:
@@ -79,6 +80,7 @@ def post_chat(body: ChatRequest):
 
 @router.post("/api/chat/stream")
 async def post_chat_stream(body: ChatRequest, request: Request):
+    access.check_workspace(request.state.user, body.workspace_id, "write")       # B-064
     loop = asyncio.get_running_loop()
     try:
         ctx = await loop.run_in_executor(None, prepare_turn, body.workspace_id, body.message)
