@@ -4,7 +4,7 @@
   AC2  a model answer that violates the schema is rejected, retried once, and never stored
   AC3  each synthetic fixture composes its labelled chain with correct file:line evidence
   AC4  a planted impossible edge (unverifiable quote, missing file, cycle, self-edge) is rejected; the retagged-action chain is reproduced
-  AC5  scoring: Severity max, Occurrence product, Detection max; the cut point is the finding on most chains
+  AC5  scoring: Severity max, Occurrence min (ADR-037 decision 4 as amended 2026-12-06), Detection max; the cut point is the finding on most chains
   AC6  caps: node degree 25 and path length 4
   AC7  the output is deterministic
 """
@@ -209,10 +209,17 @@ def test_node_degree_is_capped_at_25():
     assert len(edges) == 25 and stats["rejected_by_caps"] == 13
 
 
-def test_chain_occurrence_is_the_product_rounded_and_never_below_one():
-    assert chain_linker.chain_scores([(9, 8, 3), (9, 8, 4), (9, 8, 5), (9, 8, 6)]) == (9, 4, 6)
+def test_chain_occurrence_is_the_minimum_of_the_members():
+    assert chain_linker.chain_scores([(9, 8, 3), (9, 8, 4), (9, 8, 5), (9, 8, 6)]) == (9, 8, 6)
+    assert chain_linker.chain_scores([(8, 8, 6), (7, 8, 7), (9, 7, 5), (9, 9, 4)]) == (9, 7, 7)        # ci_release: no longer shrinks with length
     assert chain_linker.chain_scores([(1, 1, 1), (1, 1, 1)]) == (1, 1, 1)
     assert chain_linker.chain_scores([(5, 10, 2), (7, 10, 9)]) == (7, 10, 9)
+
+
+def test_chain_scores_take_the_extreme_of_each_dimension_over_the_members():
+    for members in ([(3, 9, 2), (9, 2, 8)], [(10, 10, 10), (1, 1, 1)], [(4, 5, 6)] * 4):
+        s, o, d = chain_linker.chain_scores(members)
+        assert o == min(m[1] for m in members) and s == max(m[0] for m in members) and d == max(m[2] for m in members)
 
 
 def test_fewer_than_two_findings_make_no_model_call():

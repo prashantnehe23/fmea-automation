@@ -63,7 +63,7 @@ def test_the_chain_uses_the_scored_severity_occurrence_and_detection(h):
     risks = result["risks"]
     chain = result["chains"]["chains"][0]
     assert (chain["severity"], chain["detectability"]) == (max(r.severity for r in risks), max(r.detection for r in risks))
-    assert chain["occurrence"] == max(1, int(10 * (risks[0].occurrence / 10) * (risks[1].occurrence / 10) + 0.5))
+    assert chain["occurrence"] == min(r.occurrence for r in risks)
 
 
 def test_fewer_than_two_findings_make_no_model_call_and_no_chains(h):

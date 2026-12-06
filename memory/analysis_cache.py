@@ -46,9 +46,9 @@ def _serialize_result(result: dict) -> dict:
 
 def _deserialize_result(data: dict) -> dict:
     """Reconstruct Pydantic models from a cached plain-dict result."""
+    from core.findings import failure_from_stored
     from core.models import (
         ControlAssessment,
-        FailureMode,
         RemediationPlan,
         RiskScore,
         RootCause,
@@ -62,7 +62,7 @@ def _deserialize_result(data: dict) -> dict:
     if "context" in data:
         result["context"] = SystemContext(**data["context"])
     if "failures" in data:
-        result["failures"] = [FailureMode(**f) for f in data["failures"]]
+        result["failures"] = [failure_from_stored(f) for f in data["failures"]]
     if "controls" in data:
         result["controls"] = [ControlAssessment(**c) for c in data["controls"]]
     if "risks" in data:

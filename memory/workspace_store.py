@@ -68,15 +68,16 @@ def _serialize(result: dict) -> dict:
 
 
 def _deserialize(data: dict) -> dict:
+    from core.findings import failure_from_stored
     from core.models import (
-        ControlAssessment, FailureMode, RemediationPlan, RiskScore, RootCause,
+        ControlAssessment, RemediationPlan, RiskScore, RootCause,
         ScenarioLinkageReport, SystemContext, ValidationResult,
     )
     result: dict[str, Any] = {}
     if "context" in data:
         result["context"] = SystemContext(**data["context"])
     if "failures" in data:
-        result["failures"] = [FailureMode(**f) for f in data["failures"]]
+        result["failures"] = [failure_from_stored(f) for f in data["failures"]]
     if "controls" in data:
         result["controls"] = [ControlAssessment(**c) for c in data["controls"]]
     if "risks" in data:

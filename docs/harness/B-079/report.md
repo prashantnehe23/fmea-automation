@@ -65,3 +65,15 @@ A defect found on the way: `FailureMode(**stored)` drops `finding_id` (its input
 | data_export (2) | 8·4·6 | 192 | 210, 288 | 288 | 498 |
 In all three the chain RPN is below every member's RPN, because Occurrence is the product of the members' occurrence/10 (4 findings with O 8, 8, 7, 9 give 4). A chain can exceed its members only when their weak points complement each other (one member with S 9 and D 2, another with S 2 and D 9, both O 8, give a chain 9·6·9 = 486 against 144 each). So under the accepted formula the chain RPN does not show "a chain is worse than its parts"; the ranking therefore uses the sum of chain RPN through a finding, which is about membership, not magnitude. For the engineer: whether chain Occurrence should shrink with length at all.
 Full suite: see the PR. Unverified: a real-model run; the ADR-032 eval suite criterion (no such runner exists for these fixtures; the fixtures run in the normal test suite; the public advisory repositories are evaluated with the B-046 baselines, as decided).
+
+## Amendment 2026-12-06: chain Occurrence is the minimum (engineer decision), and the stored-finding id fix (B-061)
+ADR-037 decision 4 is amended with the dated decision and the reason. `core/chain_linker.chain_scores` now returns (max S, min O, max D). Tests updated: `tests/chain_fixtures.py` expected scores, `test_chain_occurrence_is_the_minimum_of_the_members`, `test_chain_scores_take_the_extreme_of_each_dimension_over_the_members`, `test_the_chain_uses_the_scored_severity_occurrence_and_detection`. The earlier tables and the formula in this report and in design.md are superseded by this section.
+**Chain RPN against finding RPN, new formula (same fixtures):**
+| fixture | chain S·O·D | chain RPN | member RPNs | highest member | was (product) |
+|---|---|---|---|---|---|
+| ci_release (4) | 9·7·7 | 441 | 384, 392, 315, 324 | 392 | 252 |
+| web_admin (3) | 9·5·6 | 270 | 240, 270, 168 | 270 | 108 |
+| data_export (2) | 8·6·6 | 288 | 210, 288 | 288 | 192 |
+Only ci_release exceeds its highest member; the other two equal it (that member already has the chain's maximum S and D and the lowest O). The chain RPN is now never below the highest member's unless S or D come from different members with a lower O elsewhere.
+B-061 follow-up: `core.findings.failure_from_stored` restores the stored `finding_id` (valid ids only) and replaces `FailureMode(**stored)` in `memory/analysis_cache.py`, `memory/workspace_store.py`, `api/routers/remediation.py` (two sites) and `workflows/fmea_pipeline.py` (imported findings). Tests: `tests/test_b061_finding_id_round_trip.py` (9; with the helper reverted at the cache and route sites 3 fail). I did not put the id into `FailureMode`'s coercion: the saboteur builds findings from model output with `FailureMode(**item)`, so a model-written `finding_id` would be kept by the registry matcher ("a carried id is kept"); the constructor still ignores it (tested).
+Fix ordering (sum or max of chain RPN) is unchanged, pending the engineer.

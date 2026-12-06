@@ -6,14 +6,13 @@
 2. `match_edges`: A to B when an effect of A equals a precondition of B (exact term match; ADR-037 as amended 2026-12-06). It is the
    one function to replace if matching is ever changed.
 3. `compose`: an edge needs both quotes found in the named files (`path_verifier.locate`); a self-edge or an edge that closes a cycle is
-   impossible; node degree is capped at 25 and a chain has at most 4 findings. Scores: Severity max, Occurrence the product of
-   the nodes' occurrence/10 (back on the 1-10 scale, at least 1), Detectability max. Triples are validated by `core.ontology`.
+   impossible; node degree is capped at 25 and a chain has at most 4 findings. Scores: Severity max, Occurrence min, Detectability max.
+   Triples are validated by `core.ontology`.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-import math
 from collections import Counter
 
 from agents.path_verifier import locate
@@ -143,9 +142,9 @@ def _reaches(adj: dict, start: str, goal: str) -> bool:
 
 
 def chain_scores(nodes: list[tuple[int, int, int]]) -> tuple[int, int, int]:
-    """(Severity, Occurrence, Detectability) of a chain from its nodes' (S, O, D): max, product of O/10 on the 1-10 scale, max."""
-    product = math.prod(o / 10 for _, o, _ in nodes)
-    return max(s for s, _, _ in nodes), min(10, max(1, math.floor(product * 10 + 0.5))), max(d for _, _, d in nodes)
+    """(Severity, Occurrence, Detectability) of a chain from its nodes' (S, O, D): the worst of each (max S, max D) and the weakest link's
+    Occurrence (min O). ADR-037 decision 4 as amended 2026-12-06: a product of occurrences made a chain rarer than every one of its parts."""
+    return max(s for s, _, _ in nodes), min(o for _, o, _ in nodes), max(d for _, _, d in nodes)
 
 
 def _paths(adj: dict) -> tuple[list[list[str]], int]:
