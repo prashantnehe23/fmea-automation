@@ -1,0 +1,2 @@
+# B-071 plan (tests/test_b071_checkpoints.py, test first)
+Resume after saboteur failure -> surveyor not called again; inputs changed (model, scope, code, locked) -> start over; same findings as uninterrupted; resume twice -> no duplicates; registry untouched until commit; removal on completion and with the source; units per stage; cancelled resumable; refusals; cost summed; restart message; no checkpoints with retention 0; route and policy.

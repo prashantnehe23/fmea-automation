@@ -4,13 +4,15 @@ api/routers/jobs.py — B-060 (ADR-042): scans as jobs.
 GET  /api/scans/{id}         — state, stage, cost and, once finished, the result
 GET  /api/scans/{id}/events  — watch a job (replays what it has announced, then follows it); closing it stops nothing
 POST /api/scans/{id}/cancel  — ask a job to stop; no further model call starts
+POST /api/scans/{id}/resume  — run a failed or cancelled job again from the stages it finished (B-071, ADR-043)
 """
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from api import scan_body
 from api.sse import stream_job
-from core import scan_jobs
+from core import budget, scan_jobs
 
 router = APIRouter(tags=["jobs"])
 
@@ -38,3 +40,20 @@ async def job_events(scan_id: int, request: Request):
 def cancel_job(scan_id: int, request: Request):
     _visible_job(request, scan_id)
     return {"id": scan_id, "state": scan_jobs.cancel(scan_id)}
+
+
+@router.post("/api/scans/{scan_id}/resume")
+def resume_job(scan_id: int, request: Request):
+    job = _visible_job(request, scan_id)
+    if job["workspace_id"]:
+        try:
+            budget.day_allowance(job["workspace_id"])                  # the daily ceiling still applies (B-063)
+        except budget.DailyLimitReached as exc:
+            raise HTTPException(429, str(exc))
+    try:
+        scan_jobs.resume(scan_id, scan_body.make)
+    except scan_jobs.ResumeRefused as exc:
+        raise HTTPException(409, str(exc))
+    except scan_jobs.QueueFull as exc:
+        raise HTTPException(429, str(exc))
+    return {k: v for k, v in scan_jobs.view(scan_id).items() if k != "result"}

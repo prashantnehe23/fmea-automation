@@ -809,20 +809,22 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
-### B-071 · Scan Stage Checkpoints and Resume `[ ]` APPROVED 2026-12-02 — P1, *ADR first*
+### B-071 · Scan Stage Checkpoints and Resume `[x]` APPROVED 2026-12-02 — P1, *ADR first* — built 2026-12-06
 
 **Why:** a scan keeps every stage's output in memory and writes to the database only at the end (`workflows/fmea_pipeline.py`). A failure after surveyor and saboteur loses that paid work: the 2026-12-02 scan that was cut off lost 833 s of surveyor and saboteur output (telemetry run `db31dde4`). B-060 as approved records the failure but does not resume.
 
 **Scope:** ADR (run state kept apart from committed results; resume only on identical inputs; what is kept and for how long); a job-scoped table of stage outputs keyed by job, stage, batch or chunk, and a hash of the inputs (code fingerprint, model, scope, locked scenarios, discovery mode); the pipeline skips a stage whose output exists; per-finding checkpoints only where the loop is per finding (SRE); the scenario registry is written only at the end; the job records "resumed from stage X, attempt N". Single model calls (the saboteur's list) are not checkpointed item by item.
 
 **Acceptance criteria:**
-- [ ] ADR accepted
-- [ ] A scan failed after surveyor and during saboteur resumes: surveyor is not called again; saboteur runs again (test with a fake model and call counts)
-- [ ] A resumed scan whose code, model, scope or locked scenarios changed starts from the beginning (test)
-- [ ] A resumed scan that finishes gives the same findings as an uninterrupted run on a deterministic fake model (test)
-- [ ] Resuming twice does not duplicate findings or scan rows (test)
-- [ ] The scenario registry and lifecycle are unchanged until the final commit (test)
-- [ ] Stage outputs are removed after the retention period and with the source (test)
+- [x] ADR accepted — ADR-043 accepted by the engineer 2026-12-06 (answers recorded in the ADR)
+- [x] A scan failed after surveyor and during saboteur resumes: surveyor is not called again; saboteur runs again (test with a fake model and call counts) — `tests/test_b071_checkpoints.py::test_a_scan_failed_during_the_saboteur_resumes_without_calling_the_surveyor_again`
+- [x] A resumed scan whose code, model, scope or locked scenarios changed starts from the beginning (test) — `tests/test_b071_checkpoints.py::test_a_resumed_scan_whose_inputs_changed_starts_from_the_beginning` (model, scope, code, locked scenarios)
+- [x] A resumed scan that finishes gives the same findings as an uninterrupted run on a deterministic fake model (test) — `tests/test_b071_checkpoints.py::test_a_resumed_scan_gives_the_findings_of_an_uninterrupted_run`
+- [x] Resuming twice does not duplicate findings or scan rows (test) — `tests/test_b071_checkpoints.py::test_resuming_twice_does_not_duplicate_findings_or_scan_rows`
+- [x] The scenario registry and lifecycle are unchanged until the final commit (test) — `tests/test_b071_checkpoints.py::test_the_registry_and_lifecycle_are_unchanged_until_the_final_commit`
+- [x] Stage outputs are removed after the retention period and with the source (test) — `tests/test_b071_checkpoints.py::test_stage_outputs_are_removed_when_the_scan_completes_and_after_retention_with_the_source`
+
+**Built (2026-12-06):** `core/checkpoints.py` (`begin`, `resumable`), table `scan_checkpoints` and job fields `attempt`, `resumed_from_stage`, `run_json` (migration 6), `memory/scan_jobs.py` (checkpoint and run storage), `core/scan_jobs.py::resume`, `api/scan_body.py` (the job body from plain values), `POST /api/scans/{id}/resume`, and `resumable`, `attempt`, `resumed_from_stage` on `GET /api/scans/{id}`. Units: paths, surveyor, saboteur and controls per batch, root cause, actuary and validator per chunk, SRE per finding, crypto and the judge as one. A stage is checkpointed by wrapping its call in `checkpoints.resumable(stage, key, compute, type)`, and the stage must be in `partial_result.STAGES` (lane N's linker is wrapped the same way). Manual resume only; cancelled jobs resume; a fresh scan ceiling per attempt, cost summed. Not built: a resume button in the UI (B-095), continuing budget-stopped scans.
 
 ---
 

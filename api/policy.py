@@ -60,6 +60,7 @@ POLICY: dict[tuple[str, str], str] = {
     # scans and fixes
     ("POST", "/api/scan"): "scan",
     ("POST", "/api/scans/{scan_id}/cancel"): "scan",
+    ("POST", "/api/scans/{scan_id}/resume"): "scan",
     ("POST", "/api/github/scan"): "scan",
     ("POST", "/api/github/preview"): "scan",
     ("POST", "/api/remediate"): "scan",
@@ -161,6 +162,7 @@ PROJECT_SCOPE: dict[tuple[str, str], str] = {
     ("GET", "/api/chat/{workspace_id}"): "workspace_id",
     ("POST", "/api/scan"): "body:workspace",
     ("POST", "/api/scans/{scan_id}/cancel"): "scan_id",
+    ("POST", "/api/scans/{scan_id}/resume"): "scan_id",
     ("POST", "/api/github/scan"): "body:workspace",
     ("POST", "/api/github/preview"): "org",
     ("POST", "/api/remediate"): "body:scan_id",

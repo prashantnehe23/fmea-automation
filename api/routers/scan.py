@@ -15,7 +15,8 @@ from fastapi.responses import StreamingResponse
 
 from api.schemas import ScanRequest
 from api.sse import sse_event, stream_job
-from api.store import build_workspace, finish_scan_result
+from api import scan_body
+from api.store import build_workspace
 from core import access, budget, scan_jobs
 from core.llm_errors import scan_error_event
 from workflows.fmea_pipeline import run_fmea
@@ -42,20 +43,13 @@ async def submit_scan(req: ScanRequest, request: Request):
     if refused:
         return _sse_error(refused)
 
-    def body(job_id, on_progress):
-        result = budget.run_scan(req.max_spend_usd, ws, run_fmea,
-                                 req.code,
-                                 max_failure_modes=req.max_failure_modes,
-                                 force_rerun=req.force_rerun,
-                                 workspace=ws,
-                                 on_progress=on_progress,
-                                 discovery=req.discovery)
-        return finish_scan_result(result, req.code), None
+    spec = scan_body.spec_for(req, ws)
+    body = scan_body.make("scan", req.code, spec, run_fmea)
 
     try:
         handle = scan_jobs.submit("scan", body, workspace_id=db.upsert_workspace(ws, created_by=request.state.user.get("id")) if ws else None,
                                   owner_id=(getattr(request.state, "user", None) or {}).get("id"),
-                                  source=req.code, workspace=req.workspace.model_dump() if req.workspace else None)
+                                  source=req.code, workspace=req.workspace.model_dump() if req.workspace else None, spec=spec)
     except scan_jobs.QueueFull as exc:
         raise HTTPException(status_code=429, detail=str(exc))
     return StreamingResponse(stream_job(handle.job_id), media_type="text/event-stream",

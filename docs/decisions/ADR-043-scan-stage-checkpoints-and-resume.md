@@ -1,6 +1,6 @@
 # ADR-043: Scan Stage Checkpoints and Resume
 
-**Status:** Draft (awaiting the engineer)  **Date:** 2026-12-06  **Backlog:** B-071 (consumed by B-075 and B-076)  **Builds on:** [ADR-042](ADR-042-scans-as-durable-jobs.md) (jobs, atomic end-of-scan commit, restart fails jobs), [ADR-036](ADR-036-model-call-record-and-replay.md) (replay makes the tests possible), B-074 (batches run together and finish independently), B-063 (spend ceilings), B-064 (project membership)
+**Status:** Accepted (engineer, 2026-12-06; answers under Decided)  **Date:** 2026-12-06  **Backlog:** B-071 (consumed by B-075 and B-076)  **Builds on:** [ADR-042](ADR-042-scans-as-durable-jobs.md) (jobs, atomic end-of-scan commit, restart fails jobs), [ADR-036](ADR-036-model-call-record-and-replay.md) (replay makes the tests possible), B-074 (batches run together and finish independently), B-063 (spend ceilings), B-064 (project membership)
 
 ## Context
 A scan keeps every stage's output in memory and writes to the database once, at the end (ADR-042 decision 8). A failure after the surveyor and saboteur loses that paid work: the scan cut off on 2026-12-02 lost 833 s of model output (telemetry run `db31dde4`). ADR-042 records the failure and, on restart, marks the job failed ("Start it again") without resuming. The job row already keeps the scanned source (`scan_jobs.source_text`, cleared after the retention period `source_retention_days`) and the workspace (`workspace_json`), so a failed job holds everything needed to run again except the stage outputs.
@@ -36,3 +36,16 @@ A scan keeps every stage's output in memory and writes to the database once, at 
 3. **Cancelled jobs resumable** (decision 6), yes or no? (Recommended yes: cancel is often "not now".)
 4. **Spend on resume** (decision 7): a fresh scan ceiling per attempt (recommended), or one ceiling across all attempts of the job?
 5. **Budget-stopped partial scans** are not resumable here. Should a follow-up item let a raised ceiling continue them?
+
+## Decided (engineer, 2026-12-06)
+1. **Per-unit checkpoints:** batch, chunk and finding, as proposed.
+2. **Manual resume only**, with no automatic setting.
+3. **Cancelled jobs are resumable.**
+4. **A fresh per-scan ceiling for each attempt**; the daily ceiling still applies and `cost_usd` sums the attempts.
+5. **Continuing budget-stopped scans after the ceiling is raised is out of scope** (the anchor raises it as a possible backlog item).
+
+## As built (B-071, 2026-12-06)
+- The inputs are recorded as one row (`stage = '_inputs'`) holding a digest per input name, not as a hash column on every row: a mismatch can then name what changed ("start: inputs changed (model, scope)"). The prompt version is a digest of the `agents/*.py` source, so it needs no manual bump.
+- For a job to be resumable after a crash or a restart, its source, workspace and run arguments are saved on the job row **when it starts running** (only with source retention on, never for PR checks), not only when it ends. This departs from ADR-042's "the code is not stored while a job runs" for the same data and the same retention period the finished job already uses; with retention 0 nothing is stored and nothing is resumable.
+- The job's body is built from plain values by `api/scan_body.py`, so a resume builds the same body from the stored run arguments.
+- The first stage a resume continues from is the job's `error_stage` (else the latest stage with a stored unit).

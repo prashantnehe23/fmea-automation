@@ -124,18 +124,89 @@ def get(job_id: int, with_result: bool = True) -> dict | None:
     return job
 
 
-def fail_interrupted(reason: str) -> int:
-    """At start-up: a job that was queued or running when the server stopped did not finish and cannot be resumed."""
+def fail_interrupted(reason: str, resumable_reason: str | None = None) -> int:
+    """At start-up: a job that was queued or running when the server stopped did not finish. One with finished stages kept
+    (B-071) says it can be resumed; the rest must be started again."""
+    sql = ("UPDATE scan_jobs SET state='failed', finished_at=?, error_stage=COALESCE(NULLIF(stage, ''), 'queued'), error_message=?"
+           " WHERE state IN ('queued', 'running')")
+    kept = " AND id IN (SELECT job_id FROM scan_checkpoints WHERE stage<>'_inputs')"
     with db._lock:
         conn = _connect()
         try:
-            cur = conn.execute("UPDATE scan_jobs SET state='failed', finished_at=?, error_stage=COALESCE(NULLIF(stage, ''), 'queued'), error_message=?"
-                               " WHERE state IN ('queued', 'running')", (_now(), reason))
+            n = 0
+            if resumable_reason:
+                n += conn.execute(sql + kept, (_now(), resumable_reason)).rowcount
+            n += conn.execute(sql, (_now(), reason)).rowcount
             conn.commit()
-            return cur.rowcount
+            return n
         finally:
             conn.close()
 
 
 def purge_sources(cutoff_iso: str) -> None:
-    _write("UPDATE scan_jobs SET source_text=NULL WHERE finished_at < ?", (cutoff_iso,))
+    _write("DELETE FROM scan_checkpoints WHERE job_id IN (SELECT id FROM scan_jobs WHERE finished_at < ?)", (cutoff_iso,))      # B-071
+    _write("UPDATE scan_jobs SET source_text=NULL, run_json=NULL WHERE finished_at < ?", (cutoff_iso,))
+
+
+# ── B-071 (ADR-043): run state a failed or cancelled scan can be resumed from ──────────────────────────────
+
+def save_run(job_id: int, source: str, workspace: dict | None, spec: dict | None) -> None:
+    """What a resume needs to run the scan again: the source, the workspace and the run arguments. Kept like the source."""
+    _write("UPDATE scan_jobs SET source_text=?, workspace_json=?, run_json=? WHERE id=?",
+           (source, json.dumps(workspace) if workspace else None, json.dumps(spec, default=str) if spec is not None else None, job_id))
+
+
+def put_checkpoint(job_id: int, stage: str, key: str, output_json: str) -> None:
+    _write("INSERT OR REPLACE INTO scan_checkpoints (job_id, stage, key, output_json, created_at) VALUES (?, ?, ?, ?, ?)",
+           (job_id, stage, key, output_json, _now()))
+
+
+def get_checkpoint(job_id: int, stage: str, key: str) -> str | None:
+    with db._lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT output_json FROM scan_checkpoints WHERE job_id=? AND stage=? AND key=?", (job_id, stage, key)).fetchone()
+        finally:
+            conn.close()
+    return row[0] if row else None
+
+
+def checkpoint_stages(job_id: int) -> list[str]:
+    """The stages with at least one finished unit (the inputs record is not one)."""
+    with db._lock:
+        conn = _connect()
+        try:
+            return [r[0] for r in conn.execute("SELECT DISTINCT stage FROM scan_checkpoints WHERE job_id=? AND stage<>'_inputs'", (job_id,))]
+        finally:
+            conn.close()
+
+
+def delete_checkpoints(job_id: int) -> None:
+    _write("DELETE FROM scan_checkpoints WHERE job_id=?", (job_id,))
+
+
+def run_spec(job_id: int) -> dict | None:
+    with db._lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT run_json FROM scan_jobs WHERE id=?", (job_id,)).fetchone()
+        finally:
+            conn.close()
+    return json.loads(row[0]) if row and row[0] else None
+
+
+def set_resume(job_id: int, from_stage: str) -> None:
+    _write("UPDATE scan_jobs SET resumed_from_stage=? WHERE id=?", (from_stage, job_id))
+
+
+def requeue(job_id: int, from_stage: str) -> bool:
+    """failed or cancelled -> queued for another attempt, keeping what it cost so far."""
+    with db._lock:
+        conn = _connect()
+        try:
+            cur = conn.execute("UPDATE scan_jobs SET state='queued', attempt=attempt+1, resumed_from_stage=?, finished_at=NULL, error_stage=NULL,"
+                               " error_message=NULL, cancel_requested=0 WHERE id=? AND state IN ('failed', 'cancelled')", (from_stage, job_id))
+            conn.commit()
+            return cur.rowcount == 1
+        finally:
+            conn.close()

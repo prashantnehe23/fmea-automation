@@ -70,3 +70,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-06 | B-079 (a) | Build / Verify | ADR-037 amended (exact match, chains in snapshot, tree-sitter-go); vocabulary 0.6.0: ChainEdge, chain predicates, required evidence/confidence on edges, trust-boundary rename |
 | 2026-12-06 | B-074 | Build / Verify | core/parallel.py ordered_map (FMEA_BATCH_CONCURRENCY, default 3) in surveyor, saboteur, controls; 5 batches 2.00 s -> 0.40 s on a fixture; order identical to sequential |
 | 2026-12-06 | B-071 | Design | ADR-043 Draft (checkpoints keyed by STAGES, per-batch units, manual resume on the same job, inputs hash) sent to the anchor; no code until accepted |
+| 2026-12-06 | B-071 | Build / Verify | ADR-043 accepted; core/checkpoints.py, migration 6, POST /api/scans/{id}/resume, api/scan_body.py; all 7 criteria proven by tests/test_b071_checkpoints.py |

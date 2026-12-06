@@ -5,15 +5,15 @@ import logging
 from agents.actuary import score_all_failures
 from agents.controls_assessor import run_controls_assessor
 from agents.evaluator import evaluate_pipeline
-from agents.llm_judge import run_llm_judge
+from agents.llm_judge import JudgeVerdict, run_llm_judge
 from agents.root_cause_agent import run_root_cause_analyst
 from agents.saboteur import run_saboteur
-from core.path_discovery import _key as _path_key, discover_exploit_paths, paths_to_failures
+from core.path_discovery import PathDiscovery, _key as _path_key, discover_exploit_paths, paths_to_failures
 from agents.scenario_linkage import run_scenario_linkage
 from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
-from core import budget, crypto_scan, crypto_stage, parallel, partial_result
+from core import budget, checkpoints, crypto_scan, crypto_stage, parallel, partial_result
 from core.job_context import ScanCommitError
 from core.partial_result import ScanProgress
 from core.line_numbers import number_lines
@@ -21,7 +21,7 @@ from core.batch_merge import merge_contexts, merge_failures, merge_linkage
 from core.llm import get_call_count, get_model_name, get_salvage_count, reset_call_count
 from core.providers import provider_for_model
 from core.findings import ensure_finding_ids, finding_identity, match_finding_ids
-from core.models import ControlAssessment, FailureMode, RemediationPlan
+from core.models import ControlAssessment, FailureMode, RemediationPlan, RiskScore, RootCause, ScenarioLinkageReport, SystemContext, ValidationResult
 from core.sarif import _where, merge_by_place, merge_imported
 from core.priority import exploit_confirmed_from, guarded_severity, priority_for
 from core.telemetry import agent_span, clear_scan_context, get_run_id, set_scan_context
@@ -193,6 +193,13 @@ def _run_fmea(
     # ── Set telemetry context (scan_id not yet known; workspace_id is enough) ──
     set_scan_context(scan_id=None, workspace_id=workspace_id)
 
+    # ── Checkpoints (B-071): a failed or cancelled scan job resumes from what it finished, on identical inputs only ──
+    if persist:
+        checkpoints.begin({"code": code, "batches": batches, "model": get_model_name(), "provider": provider_for_model(get_model_name()),
+                           "scope": scope, "locked": locked, "discovery": discovery, "max_failure_modes": max_failure_modes,
+                           "business_context": biz_ctx, "learning": learning_ctx,
+                           "imports": [(x["id"], x["status"]) for x in _db.active_imported_findings(workspace_id)] if workspace_id else []})
+
     # ── Core pipeline ──────────────────────────────────────────────────────────
     # Agents see numbered lines so the line numbers they cite are real (B-041); the original
     # text is what is cached, fingerprinted and stored.
@@ -205,7 +212,7 @@ def _run_fmea(
         progress.enter("paths")
         files = split_code_blob("\n\n".join(parts))
         with agent_span("paths"):
-            found = discover_exploit_paths(files)
+            found = checkpoints.resumable("paths", "", lambda: discover_exploit_paths(files), PathDiscovery)      # B-071
         if found.packet_files:
             # one pass per packet: each finding is assessed against the code its hunt read
             parts = ["\n\n".join(file_block(p, files[p]) for p in packet) for packet in found.packet_files]
@@ -219,7 +226,8 @@ def _run_fmea(
 
     progress.enter("surveyor")
     with agent_span("surveyor"):
-        contexts = parallel.ordered_map(lambda pc: run_surveyor(pc, business_context=biz_ctx), prompt_codes)    # B-074
+        contexts = parallel.ordered_map(lambda i: checkpoints.resumable(                  # B-074, B-071: a batch is a unit
+            "surveyor", f"batch:{i}", lambda: run_surveyor(prompt_codes[i], business_context=biz_ctx), SystemContext), list(range(len(prompt_codes))))
     context = merge_contexts(contexts) if multi else contexts[0]
     progress.record(context=context)
 
@@ -229,14 +237,15 @@ def _run_fmea(
     else:
         progress.enter("saboteur")
         with agent_span("saboteur"):
-            per_batch = parallel.ordered_map(lambda i: run_saboteur(          # B-074: batches together, results in batch order
-                prompt_codes[i], contexts[i],
-                max_scenarios=cap,
-                learning_context=learning_ctx,
-                locked_names=locked_names if locked_names else None,
-                previous_names=previous_names(locked) or None,
-                **({"part": (i + 1, len(parts))} if multi else {}),
-            ), list(range(len(prompt_codes))))
+            per_batch = parallel.ordered_map(lambda i: checkpoints.resumable(          # B-074: batches together, results in batch order
+                "saboteur", f"batch:{i}", lambda: run_saboteur(
+                    prompt_codes[i], contexts[i],
+                    max_scenarios=cap,
+                    learning_context=learning_ctx,
+                    locked_names=locked_names if locked_names else None,
+                    previous_names=previous_names(locked) or None,
+                    **({"part": (i + 1, len(parts))} if multi else {}),
+                ), list[FailureMode]), list(range(len(prompt_codes))))
     failures, origin = merge_failures(per_batch) if multi else (per_batch[0], [0] * len(per_batch[0]))
     if cap is not None:
         # Locked findings are never cut by the cap, wherever they sit; new findings fill the rest
@@ -268,7 +277,9 @@ def _run_fmea(
         reports, controls = [], [None] * len(failures)
         groups = [[k for k, o in enumerate(origin) if o == i] for i in range(len(prompt_codes))]
         todo = [i for i, idx in enumerate(groups) if idx]
-        assessed = parallel.ordered_map(lambda i: _assess([failures[k] for k in groups[i]], prompt_codes[i]), todo)   # B-074
+        assessed = parallel.ordered_map(lambda i: checkpoints.resumable(                       # B-074, B-071
+            "controls", f"batch:{i}", lambda: _assess([failures[k] for k in groups[i]], prompt_codes[i]),
+            tuple[list[ScenarioLinkageReport], list[ControlAssessment]]), todo)
         for i, (group_reports, group_controls) in zip(todo, assessed):
             reports += group_reports
             for k, assessment in zip(groups[i], group_controls):
@@ -283,7 +294,8 @@ def _run_fmea(
     with agent_span("root_cause"):
         root_causes = []
         for s_, e_ in _chunks(len(failures)):
-            root_causes += run_root_cause_analyst(failures[s_:e_], controls[s_:e_])
+            root_causes += checkpoints.resumable("root_cause", f"chunk:{s_}", lambda: run_root_cause_analyst(failures[s_:e_], controls[s_:e_]),
+                                                 list[RootCause])
     failures = [f.model_copy(update={"cwe": rc.cwe}) if f.cwe == "unmapped" and rc.cwe != "unmapped" else f
                 for f, rc in zip(failures, root_causes)]      # our own findings get the analyst's CWE (B-045)
     if any(f.source != "fmea" for f in failures):
@@ -294,7 +306,7 @@ def _run_fmea(
 
     progress.enter("crypto")
     with agent_span("crypto"):
-        crypto_extra = crypto_stage.run(code, scope)             # B-080 phase 2: model context and vulnerability lookup; the inventory is built below
+        crypto_extra = checkpoints.resumable("crypto", "", lambda: crypto_stage.run(code, scope), dict)             # B-080 phase 2: model context and vulnerability lookup; the inventory is built below
     progress.record(crypto_extra=crypto_extra)
 
     # Finding ids (B-061, B-089): each finding takes its registry row's id before scoring, so locked scores pair by id, not
@@ -310,11 +322,11 @@ def _run_fmea(
     with agent_span("actuary"):
         risks = []
         for s_, e_ in _chunks(len(failures)):
-            risks += score_all_failures(
+            risks += checkpoints.resumable("actuary", f"chunk:{s_}", lambda: score_all_failures(
                 failures[s_:e_], controls[s_:e_], context,
                 business_context=biz_ctx,
                 locked_rpn=locked_rpn if locked_rpn else None,
-            )
+            ), list[RiskScore])
 
     # Per-failure SRE (complex plans benefit from focused attention)
     progress.record(risks=risks)
@@ -323,7 +335,8 @@ def _run_fmea(
         by_risk = sorted(range(len(risks)), key=lambda k: -risks[k].rpn)
         planned = set(by_risk[:MAX_REMEDIATION_PLANS])
         remediations = [
-            run_sre_agent(f, c, r, domain=domains.get(f.failure_mode)) if k in planned else RemediationPlan(
+            checkpoints.resumable("sre", f"finding:{k}", lambda: run_sre_agent(f, c, r, domain=domains.get(f.failure_mode)), RemediationPlan)
+            if k in planned else RemediationPlan(
                 failure_mode=f.failure_mode,
                 fixes=[f"Not generated: the limit of {MAX_REMEDIATION_PLANS} remediation plans per scan was reached "
                        "(highest risk first). Ask in the results chat or rescan."])
@@ -337,7 +350,7 @@ def _run_fmea(
     with agent_span("validator"):
         validations = []
         for s_, e_ in _chunks(len(failures)):
-            validations += run_validator(failures[s_:e_], risks[s_:e_])
+            validations += checkpoints.resumable("validator", f"chunk:{s_}", lambda: run_validator(failures[s_:e_], risks[s_:e_]), list[ValidationResult])
 
     # Apply validated score adjustments — locked scenarios are exempt.
     # The validator is an LLM agent and is non-deterministic; applying its
@@ -414,9 +427,10 @@ def _run_fmea(
     with agent_span("llm_judge"):
         # The judge rates the run as a whole from a sample: the highest-risk findings, at most one chunk
         top = sorted(range(len(risks)), key=lambda k: -risks[k].rpn)[:AGENT_CHUNK] if len(risks) > AGENT_CHUNK else None
-        judge_verdicts = (run_llm_judge(failures, risks, validations, remediations) if top is None else run_llm_judge(
-            [failures[k] for k in sorted(top)], [risks[k] for k in sorted(top)],
-            [validations[k] for k in sorted(top)], [remediations[k] for k in sorted(top)]))
+        judge_verdicts = checkpoints.resumable("llm_judge", "", lambda: (       # B-071
+            run_llm_judge(failures, risks, validations, remediations) if top is None else run_llm_judge(
+                [failures[k] for k in sorted(top)], [risks[k] for k in sorted(top)],
+                [validations[k] for k in sorted(top)], [remediations[k] for k in sorted(top)])), list[JudgeVerdict])
     progress.record(judge_verdicts=judge_verdicts)
 
     # ── Eval persistence + drift detection ────────────────────────────────────
