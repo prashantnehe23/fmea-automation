@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import os
 import threading
 from contextlib import contextmanager
 
@@ -61,8 +62,72 @@ def record(model: str, prompt_tokens: int, completion_tokens: int) -> None:
         over = tracker.spent_usd >= tracker.limit_usd
         if over:
             tracker.reached = True
+    warnings = _warnings.get()
+    if warnings is not None:
+        warnings.check(tracker.spent_usd, tracker.limit_usd)
     if over:
         raise BudgetReached(f"The spend limit of ${tracker.limit_usd:.2f} was reached.")
+
+
+# ── B-097 (ADR-044): warnings as spend approaches the ceiling ─────────────────────────────────────────────────────
+THRESHOLDS = (70, 80, 90)
+
+
+class Warnings:
+    """Calls *sink(percent, spent_usd, limit_usd)* once as spend first reaches each threshold of the ceiling. *base_usd* is what
+    earlier attempts of the same job spent (a continued scan counts its whole spend); *seen* are thresholds already announced."""
+
+    def __init__(self, sink, base_usd: float = 0.0, seen=()) -> None:
+        self.sink, self.base_usd, self.seen = sink, base_usd, set(seen)
+        self._lock = threading.Lock()
+
+    def check(self, spent_usd: float, limit_usd: float) -> None:
+        total, cap = self.base_usd + spent_usd, self.base_usd + limit_usd
+        with self._lock:
+            crossed = [t for t in THRESHOLDS if cap > 0 and total / cap * 100 >= t and t not in self.seen]
+            self.seen.update(crossed)
+        for percent in crossed:
+            self.sink(percent, total, cap)
+
+
+_warnings: contextvars.ContextVar[Warnings | None] = contextvars.ContextVar("fmea_spend_warnings", default=None)
+
+
+@contextmanager
+def warning_sink(warnings: Warnings):
+    token = _warnings.set(warnings)
+    try:
+        yield warnings
+    finally:
+        _warnings.reset(token)
+
+
+# ── B-097 (ADR-044): who pays for the model decides who may change a ceiling ─────────────────────────────────────
+HARD_DEFAULTS = {"scan": 2.0, "request": 0.5, "day": 10.0}
+
+
+def key_owner() -> str:
+    """'platform' (the model is provided by us) or 'customer' (their own key: BYOK and enterprise). Set by the operator
+    in the environment, so no route, setting or user can change it."""
+    return "platform" if os.environ.get("FMEA_KEY_OWNER", "customer").strip().lower() == "platform" else "customer"
+
+
+def hard_ceiling(kind: str) -> float | None:
+    """The most a ceiling may be in platform mode (FMEA_PLATFORM_CEILING_<KIND>_USD); None with the customer's own key."""
+    if key_owner() != "platform":
+        return None
+    try:
+        value = float(os.environ.get(f"FMEA_PLATFORM_CEILING_{kind.upper()}_USD", HARD_DEFAULTS[kind]))
+    except ValueError:
+        return HARD_DEFAULTS[kind]
+    return value if value > 0 else HARD_DEFAULTS[kind]
+
+
+def effective_limit(kind: str) -> float:
+    """The ceiling setting, never above the platform's hard value."""
+    from core.settings import get_setting
+    limit, hard = float(get_setting(f"spend_ceiling_{kind}_usd")), hard_ceiling(kind)
+    return limit if hard is None else min(limit, hard)
 
 
 # ── B-063: a ceiling on every kind of work ────────────────────────────────────────────────────────────────────────
@@ -70,8 +135,7 @@ def record(model: str, prompt_tokens: int, completion_tokens: int) -> None:
 # pull-request check sets its own) keeps that limit: an inner ceiling never replaces an outer one.
 
 def default_ceiling(kind: str, requested: float | None = None) -> float:
-    from core.settings import get_setting
-    limit = float(get_setting(f"spend_ceiling_{kind}_usd"))
+    limit = effective_limit(kind)
     return min(limit, requested) if requested is not None and requested > 0 else limit
 
 
@@ -107,7 +171,7 @@ def day_allowance(workspace_id: int) -> float:
     """What the project may still spend today; raises DailyLimitReached when nothing is left."""
     from core.settings import get_setting
     from memory import spend_log
-    day_limit, spent = float(get_setting("spend_ceiling_day_usd")), spend_log.spend_today(workspace_id)
+    day_limit, spent = effective_limit("day"), spend_log.spend_today(workspace_id)
     if spent >= day_limit:
         raise DailyLimitReached(f"This project has used its daily spend limit (${day_limit:.2f}; ${spent:.2f} spent today). "
                                 "Try again tomorrow, or ask an administrator to raise the limit in Settings.")

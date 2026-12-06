@@ -5,7 +5,7 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('../api', () => ({
   getModels: vi.fn().mockResolvedValue([]), getProviders: vi.fn().mockResolvedValue([]), setActiveModel: vi.fn(), setProviderKey: vi.fn(),
   deleteProviderKey: vi.fn(), setProviderEndpoint: vi.fn(), addCustomModel: vi.fn(), getReasoning: vi.fn().mockResolvedValue({ level: 'off' }),
-  setReasoning: vi.fn(), verifyProviderKey: vi.fn(), listRepoCredentials: vi.fn().mockResolvedValue([]), saveRepoCredential: vi.fn(), deleteRepoCredential: vi.fn(),
+  setReasoning: vi.fn(), verifyProviderKey: vi.fn(), listRepoCredentials: vi.fn().mockResolvedValue([]), saveRepoCredential: vi.fn(), deleteRepoCredential: vi.fn(), getUsage: vi.fn().mockResolvedValue(null),
 }));
 import Header from '../components/Header';
 

@@ -27,7 +27,7 @@ from api.store import build_workspace
 from core import access, auth, repo_credentials, scan_jobs
 from core.untrusted import sanitize_text
 from core.github_fetcher import RepoAccessError, fetch_contents, fetch_readme, list_repo, scan_repo
-from core.estimate import estimate_scan
+from core.predict import confirmation_detail, confirmed, predict
 from core.scan_scope import DEFAULT_MAX_BATCHES, MAX_BYTES, build_scan_input, plan_batches, summarise_manifest
 from core.workspace import WorkspaceContext, with_project_learning
 from workflows.fmea_pipeline import run_fmea
@@ -52,6 +52,7 @@ class GithubScanRequest(BaseModel):
     force_rerun: bool = False
     selected_files: list[str] | None = None
     max_spend_usd: float | None = Field(None, gt=0)   # B-063: lowers this scan's ceiling; never raises it
+    confirmed_estimate_usd: float | None = Field(None, ge=0)   # B-097: the estimate the person saw and accepted
     discovery: str = Field("scenarios", pattern="^(scenarios|paths)$")   # 'paths': exploit paths across components (B-028 phase B)
 
 
@@ -184,10 +185,17 @@ async def github_scan(req: GithubScanRequest, request: Request):
                                         "readme_used": bool(readme_text)})
         body = scan_body.make("github_scan", code, spec, run_fmea)
 
+        prediction = predict([sum(e.size or 0 for e in b) for b in planned], db.upsert_workspace(ws) if ws else None, req.max_spend_usd)
+        if not confirmed(prediction, req.confirmed_estimate_usd):         # B-097: the person sees the estimate and confirms first
+            detail = confirmation_detail(prediction)
+            yield sse_event({"stage": "error", "msg": detail["msg"], "code": detail["code"], "action": None, "estimate": prediction}, event="error")
+            return
+
         try:
             handle = scan_jobs.submit("github_scan", body, workspace_id=db.upsert_workspace(ws, created_by=request.state.user.get("id")) if ws else None,
                                       owner_id=(getattr(request.state, "user", None) or {}).get("id"),
-                                      source=code, workspace=req.workspace.model_dump() if req.workspace else None, spec=spec)
+                                      source=code, workspace=req.workspace.model_dump() if req.workspace else None, spec=spec,
+                                      estimate_usd=prediction["raw_usd"])
         except scan_jobs.QueueFull as exc:
             yield sse_event({"stage": "error", "msg": str(exc), "code": "queue_full", "action": None}, event="error")
             return
@@ -216,7 +224,7 @@ async def github_preview(req: GithubPreviewRequest):
 
     files = sorted(e.path for e in entries if e.included)
     planned, over = plan_batches([e for e in entries if e.included], MAX_BYTES, req.max_batches)
-    estimate = estimate_scan([sum(e.size or 0 for e in b) for b in planned])
+    estimate = predict([sum(e.size or 0 for e in b) for b in planned], db.find_workspace_id(ref.owner, ref.repo))
     estimate.update(files_examined=sum(len(b) for b in planned), files_unexamined=len(over))
     return {
         "ref": {"owner": ref.owner, "repo": ref.repo, "branch": ref.branch},

@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from api.schemas import ApiKeyBody, CustomModelBody, EndpointBody, ModelPatch, ReasoningPatch, RepoCredentialBody, SpendPatch
 from core.costs import AVAILABLE_MODELS, FALLBACK_RATES, all_models, custom_models, get_rates, rates_known, refresh_pricing
-from core import auth, providers, repo_credentials
+from core import auth, budget, providers, repo_credentials
 from core.secrets import SecretKeyMissing
 from core.secrets import decrypt
 from core.providers import (
@@ -80,24 +80,34 @@ async def set_model(body: ModelPatch, request: Request):
 
 
 def _spend_state() -> dict:
-    return {f"{k}_usd": get_setting(f"spend_ceiling_{k}_usd") for k in ("scan", "request", "day")}
+    return {f"{k}_usd": budget.effective_limit(k) for k in ("scan", "request", "day")}
+
+
+def _spend_report() -> dict:
+    """B-097: the ceilings in force, who pays for the model, and the platform's hard values (None with the customer's key)."""
+    return _spend_state() | {"key_owner": budget.key_owner(), "hard": {k: budget.hard_ceiling(k) for k in ("scan", "request", "day")}}
 
 
 @router.get("/api/settings/spend")
 async def get_spend():
     """B-063: the spend ceilings (USD per scan, per chat/fix request, per project per day)."""
-    return _spend_state()
+    return _spend_report()
 
 
 @router.patch("/api/settings/spend")
 async def set_spend(body: SpendPatch, request: Request):
     """B-063: raise or lower the default ceilings. Administrators only (the 'settings' permission)."""
     for kind in ("scan", "request", "day"):
+        value, hard = getattr(body, f"{kind}_usd"), budget.hard_ceiling(kind)
+        if value is not None and hard is not None and value > hard:
+            auth.record_event(request.state.user, "spend_ceiling_refused", f"{kind}: {value} above the platform limit {hard}")
+            raise HTTPException(status_code=422, detail=f"The {kind} spend limit cannot be above ${hard:.2f}: that is the limit for the platform's model key.")
+    for kind in ("scan", "request", "day"):
         value = getattr(body, f"{kind}_usd")
         if value is not None:
             set_setting(f"spend_ceiling_{kind}_usd", value)
     auth.record_event(request.state.user, "spend_ceiling_changed", str(_spend_state()))
-    return _spend_state()
+    return _spend_report()
 
 
 def _reasoning_state() -> dict:

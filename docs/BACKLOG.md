@@ -641,7 +641,7 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [x] A secret pasted into business context is redacted before any prompt (test) — 93a: `::test_a_secret_in_business_context_is_redacted_and_ordinary_prose_is_kept`, `::test_no_prompt_built_from_the_context_carries_the_secret`, `::test_the_workspace_api_never_stores_or_returns_the_secret`
 - [x] Threat model G-2, G-5 and G-6 closed; report in `docs/harness/B-093/` (`report-93a.md`, `report-93b.md`)
 
-### B-097 · Spend Limits by Key Owner, Warnings and Continuing Budget-Stopped Scans `[ ]` APPROVED 2026-12-06 — P1 (lane R, after B-071), *ADR first (ADR-044)*
+### B-097 · Spend Limits by Key Owner, Warnings and Continuing Budget-Stopped Scans `[x]` APPROVED 2026-12-06 — P1 (lane R, after B-071), *ADR first (ADR-044)* — built 2026-12-06
 
 **Why:** B-063 stops a scan at its spend ceiling and B-094 shows that it stopped, but the person gets no warning as spend approaches the ceiling, no estimate before starting, and no way to finish a stopped scan. Who may change a ceiling should depend on who pays for the model: the platform's key or the customer's own (BYOK / enterprise).
 
@@ -652,14 +652,16 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - A budget-stopped scan can be continued on the same job id using B-071 checkpoints, so finished work is not paid for twice: BYOK/enterprise after raising the ceiling; platform-key users only within the hard limit.
 
 **Acceptance criteria:**
-- [ ] ADR-044 accepted (key-owner modes, who sets ceilings, prediction method, warning thresholds, continuation rules)
-- [ ] With the platform key, a user cannot raise a ceiling above the hard default (test)
-- [ ] A cost prediction is shown before a scan starts, and the scan starts only after the person confirms (test)
-- [ ] With BYOK or enterprise, an administrator sets the per-scan and daily ceilings in settings and they apply (test)
-- [ ] Notifications are emitted once each at 70%, 80% and 90% of the ceiling during a scan (test)
-- [ ] The UI shows a usage meter with the limit approaching (test)
-- [ ] A budget-stopped scan continues after the ceiling is raised (BYOK/enterprise), without repeating finished units, and gives the findings of an uninterrupted run (test)
-- [ ] A platform-key user cannot continue past the hard limit (test)
+- [x] ADR-044 accepted (key-owner modes, who sets ceilings, prediction method, warning thresholds, continuation rules) — ADR-044 accepted by the engineer 2026-12-06 (answers recorded in the ADR)
+- [x] With the platform key, a user cannot raise a ceiling above the hard default (test) — `tests/test_b097_spend_by_key_owner.py::test_with_the_platform_key_a_ceiling_cannot_be_raised_above_the_hard_default`
+- [x] A cost prediction is shown before a scan starts, and the scan starts only after the person confirms (test) — `tests/test_b097_spend_by_key_owner.py::test_the_platform_key_shows_the_prediction_and_starts_only_after_the_person_confirms`, `test_with_the_customers_key_it_is_confirmed_only_when_above_half_the_scan_ceiling`, `test_the_estimate_is_calibrated_by_the_projects_last_five_scans_and_shows_both_figures`; UI: `frontend/src/__tests__/SpendLimits.test.jsx` (`shows the prediction and starts only on a click on Start scan`)
+- [x] With BYOK or enterprise, an administrator sets the per-scan and daily ceilings in settings and they apply (test) — `tests/test_b097_spend_by_key_owner.py::test_with_the_customers_key_an_administrator_sets_the_ceilings_and_they_apply`
+- [x] Notifications are emitted once each at 70%, 80% and 90% of the ceiling during a scan (test) — `tests/test_b097_spend_by_key_owner.py::test_warnings_are_emitted_once_each_at_70_80_and_90_percent_with_parallel_batches`
+- [x] The UI shows a usage meter with the limit approaching (test) — `frontend/src/__tests__/SpendLimits.test.jsx` (The usage meter), backend ``tests/test_b097_spend_by_key_owner.py::test_the_usage_route_reports_day_spend_and_the_running_scan_against_their_ceilings`
+- [x] A budget-stopped scan continues after the ceiling is raised (BYOK/enterprise), without repeating finished units, and gives the findings of an uninterrupted run (test) — `tests/test_b097_spend_by_key_owner.py::test_a_budget_stopped_scan_continues_on_the_same_job_without_repeating_finished_units`, `test_with_the_customers_key_the_scan_continues_after_the_ceiling_is_raised`; UI: `frontend/src/__tests__/SpendLimits.test.jsx` (Continuing a scan)
+- [x] A platform-key user cannot continue past the hard limit (test) — `tests/test_b097_spend_by_key_owner.py::test_continuing_counts_what_was_spent_so_a_platform_key_cannot_pass_the_hard_limit`
+
+**Built (2026-12-06):** see ADR-044 "As built". `core/budget.py` (key owner, hard ceilings, warnings), `core/predict.py`, `core/scan_jobs.py` (warnings, continuation), `api/routers/{scan,github,jobs,settings}.py`, migration 7, `frontend/src/components/SpendNotices.jsx` and the scan page. Environment: `FMEA_KEY_OWNER`, `FMEA_PLATFORM_CEILING_*_USD` (README).
 
 ### B-096 · Project Membership Screen `[ ]` APPROVED 2026-12-05 — P2 (after both lanes) — *follow-up from B-064*
 

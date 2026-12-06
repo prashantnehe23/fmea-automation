@@ -108,6 +108,13 @@ def can_view_job(user: dict | None, job: dict) -> bool:
     return True
 
 
+def _warn(job_id: int, broker: Broker, percent: int, spent: float, limit: float) -> None:
+    """B-097: tell the job's watchers, and remember it for those who attach later, that spend reached a threshold."""
+    event = {"stage": "budget_warning", "percent": percent, "spent_usd": round(spent, 4), "limit_usd": round(limit, 4)}
+    store.add_budget_warning(job_id, event)
+    broker.publish(event)
+
+
 def _error_event(exc: BaseException) -> dict:
     from core.llm_errors import scan_error_event
     if isinstance(exc, ScanCommitError):
@@ -119,7 +126,7 @@ def _error_event(exc: BaseException) -> dict:
 
 
 def submit(kind: str, body, *, workspace_id: int | None = None, owner_id: int | None = None,
-           source: str | None = None, workspace: dict | None = None, spec: dict | None = None) -> Handle:
+           source: str | None = None, workspace: dict | None = None, spec: dict | None = None, estimate_usd: float | None = None) -> Handle:
     """Queue a job. *body(job_id, on_progress)* runs on a worker and returns (result dict, extra complete-event fields).
     *spec* is what a resume needs besides the source and workspace to run the same scan again (B-071)."""
     main = kind != "pr_check"
@@ -127,6 +134,8 @@ def submit(kind: str, body, *, workspace_id: int | None = None, owner_id: int | 
         if main and len(_waiting) >= queue_limit():
             raise QueueFull("The scan queue is full; try again when one has finished.")
         job_id = store.create(kind, workspace_id, owner_id)
+        if estimate_usd:
+            store.set_estimate(job_id, estimate_usd)          # B-097: the raw estimate, so later estimates can be calibrated
         broker = _brokers[job_id] = Broker()
         if main:
             _waiting.add(job_id)
@@ -135,7 +144,7 @@ def submit(kind: str, body, *, workspace_id: int | None = None, owner_id: int | 
     return Handle(job_id, future)
 
 
-def _run(job_id: int, body, broker: Broker, future: Future, main: bool, source, workspace, spec=None) -> None:
+def _run(job_id: int, body, broker: Broker, future: Future, main: bool, source, workspace, spec=None, continuing: bool = False) -> None:
     with _lock:
         _waiting.discard(job_id)
     if not store.mark_started(job_id):                     # cancelled while it waited
@@ -145,7 +154,10 @@ def _run(job_id: int, body, broker: Broker, future: Future, main: bool, source, 
         return
     token = job_context.bind(job_id)
     seen: list[str] = []
-    before = float(store.get(job_id, with_result=False)["cost_usd"] or 0)       # B-071: what earlier attempts cost
+    first = store.get(job_id, with_result=False)
+    before = float(first["cost_usd"] or 0)                                         # B-071: what earlier attempts cost
+    warnings = budget.Warnings(lambda percent, spent, limit: _warn(job_id, broker, percent, spent, limit),        # B-097
+                               base_usd=before if continuing else 0.0, seen=[w["percent"] for w in first["budget_warnings"]] if continuing else ())
     keep = _keep_source(source) if main else None
     if keep:                                                                        # B-071: what a resume needs, kept like the source
         store.save_run(job_id, keep, workspace, spec)
@@ -158,9 +170,11 @@ def _run(job_id: int, body, broker: Broker, future: Future, main: bool, source, 
         broker.publish({"stage": stage, "status": "running"})
 
     try:
-        result, extra = body(job_id, on_progress)
+        with budget.warning_sink(warnings):
+            result, extra = body(job_id, on_progress)
         store.finish(job_id, "completed", result=result, source=keep, workspace=workspace if keep else None)
-        store.delete_checkpoints(job_id)                    # B-071: the result is the record
+        if not result.get("budget_reached"):
+            store.delete_checkpoints(job_id)                # B-071: the result is the record; a budget-stopped scan keeps its units (B-097)
         broker.publish({"stage": "complete", "scan_id": job_id, "result": result, **(extra or {})})
         future.set_result(result)
     except job_context.ScanCancelled as exc:
@@ -210,22 +224,26 @@ class ResumeRefused(RuntimeError):
     """The job cannot be resumed; the message says why in plain words."""
 
 
-def _resume_point(job: dict) -> str | None:
-    """Where a resume picks up, or None when the job cannot be resumed (ADR-043 decision 6)."""
-    if job["state"] not in ("failed", "cancelled") or job["kind"] == "pr_check" or not job["source_text"] or store.run_spec(job["id"]) is None:
+def _resume_point(job: dict, continuing: bool = False) -> str | None:
+    """Where a resume picks up, or None when the job cannot be resumed (ADR-043 decision 6). *continuing* is the other case
+    (ADR-044): a scan the spend ceiling stopped, which is `completed` with `budget_reached`."""
+    right_state = bool(job["state"] == "completed" and job["budget_reached"]) if continuing else job["state"] in ("failed", "cancelled")
+    if not right_state or job["kind"] == "pr_check" or not job["source_text"] or store.run_spec(job["id"]) is None:
         return None
     done = store.checkpoint_stages(job["id"])
     if not done:
         return None
     from core.partial_result import STAGES
-    return job["error_stage"] if job["error_stage"] in STAGES else max(done, key=STAGES.index)
+    named = job["stage"] if continuing else job["error_stage"]
+    return named if named in STAGES else max(done, key=STAGES.index)
 
 
-def resume(job_id: int, make_body) -> Handle:
-    """Queue another attempt of a failed or cancelled job from its finished units. *make_body(kind, source, spec)* rebuilds the
-    job's body from what was kept. The job keeps its id; its cost adds up across attempts."""
+def resume(job_id: int, make_body, *, continuing: bool = False, spec_update: dict | None = None) -> Handle:
+    """Queue another attempt of a failed or cancelled job from its finished units, or (*continuing*) of a scan the spend ceiling
+    stopped. *make_body(kind, source, spec)* rebuilds the job's body from what was kept; *spec_update* changes its run arguments
+    (the continuation's remaining ceiling). The job keeps its id; its cost adds up across attempts."""
     job = store.get(job_id, with_result=False)
-    if job is None or (point := _resume_point(job)) is None:
+    if job is None or (point := _resume_point(job, continuing)) is None:
         raise ResumeRefused("This scan cannot be resumed: only a failed or cancelled scan whose finished stages are still kept can. Start it again.")
     with _lock:
         if len(_waiting) >= queue_limit():
@@ -235,8 +253,9 @@ def resume(job_id: int, make_body) -> Handle:
         broker = _brokers[job_id] = Broker()
         _waiting.add(job_id)
     future: Future = Future()
-    body = make_body(job["kind"], job["source_text"], store.run_spec(job_id))
-    _pool(job["kind"]).submit(_run, job_id, body, broker, future, True, job["source_text"], job["workspace"], store.run_spec(job_id))
+    spec = store.run_spec(job_id) | (spec_update or {})
+    body = make_body(job["kind"], job["source_text"], spec)
+    _pool(job["kind"]).submit(_run, job_id, body, broker, future, True, job["source_text"], job["workspace"], spec, continuing)
     return Handle(job_id, future)
 
 
@@ -245,8 +264,8 @@ def view(job_id: int) -> dict | None:
     if job is None:
         return None
     return {k: job[k] for k in ("id", "kind", "state", "workspace_id", "owner_user_id", "created_at", "started_at", "finished_at", "stage", "stages_done",
-                                "cost_usd", "budget_reached", "result_scan_id", "error_stage", "error_message", "attempt", "resumed_from_stage")} | {
-        "resumable": _resume_point(job) is not None, "result": job["result"]}
+                                "cost_usd", "budget_reached", "result_scan_id", "error_stage", "error_message", "attempt", "resumed_from_stage", "budget_warnings")} | {
+        "resumable": _resume_point(job) is not None, "continuable": _resume_point(job, True) is not None, "result": job["result"]}
 
 
 def stream_events(job_id: int):

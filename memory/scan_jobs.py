@@ -119,6 +119,7 @@ def get(job_id: int, with_result: bool = True) -> dict | None:
     job["stages_done"] = json.loads(job["stages_done"] or "[]")
     job["result"] = json.loads(job["result_json"]) if with_result and job["result_json"] else None
     job["workspace"] = json.loads(job["workspace_json"]) if job["workspace_json"] else None
+    job["budget_warnings"] = json.loads(job.get("budget_warnings") or "[]")
     for k in ("result_json", "workspace_json"):
         job.pop(k)
     return job
@@ -205,8 +206,51 @@ def requeue(job_id: int, from_stage: str) -> bool:
         conn = _connect()
         try:
             cur = conn.execute("UPDATE scan_jobs SET state='queued', attempt=attempt+1, resumed_from_stage=?, finished_at=NULL, error_stage=NULL,"
-                               " error_message=NULL, cancel_requested=0 WHERE id=? AND state IN ('failed', 'cancelled')", (from_stage, job_id))
+                               " error_message=NULL, cancel_requested=0, budget_reached=0 WHERE id=? AND (state IN ('failed', 'cancelled')"
+                               " OR (state='completed' AND budget_reached=1))", (from_stage, job_id))
             conn.commit()
             return cur.rowcount == 1
         finally:
             conn.close()
+
+
+# ── B-097 (ADR-044): warnings and the estimate a job started with ───────────────────────────────────────────
+
+def add_budget_warning(job_id: int, warning: dict) -> None:
+    with db._lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT budget_warnings FROM scan_jobs WHERE id=?", (job_id,)).fetchone()
+            seen = json.loads(row[0] or "[]") if row else []
+            conn.execute("UPDATE scan_jobs SET budget_warnings=? WHERE id=?", (json.dumps(seen + [warning]), job_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def set_estimate(job_id: int, usd: float) -> None:
+    _write("UPDATE scan_jobs SET estimate_usd=? WHERE id=?", (usd, job_id))
+
+
+def recent_ratios(workspace_id: int, n: int = 5) -> list[float]:
+    """actual cost / raw estimate of the project's last *n* scans that finished, for calibrating the next estimate."""
+    with db._lock:
+        conn = _connect()
+        try:
+            rows = conn.execute("SELECT cost_usd, estimate_usd FROM scan_jobs WHERE workspace_id=? AND state='completed' AND budget_reached=0"
+                                " AND estimate_usd > 0 AND cost_usd > 0 AND kind IN ('scan', 'github_scan') ORDER BY id DESC LIMIT ?",
+                                (workspace_id, n)).fetchall()
+        finally:
+            conn.close()
+    return [r[0] / r[1] for r in rows]
+
+
+def running_for_workspace(workspace_id: int) -> dict | None:
+    with db._lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT id, stage, cost_usd FROM scan_jobs WHERE workspace_id=? AND state='running' AND kind<>'pr_check'"
+                               " ORDER BY id DESC LIMIT 1", (workspace_id,)).fetchone()
+        finally:
+            conn.close()
+    return dict(row) if row else None
