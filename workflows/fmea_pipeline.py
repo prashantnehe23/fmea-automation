@@ -13,7 +13,7 @@ from agents.scenario_linkage import run_scenario_linkage
 from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
-from core import budget, chain_linker, checkpoints, crypto_scan, crypto_stage, parallel, partial_result
+from core import budget, chain_linker, checkpoints, crypto_scan, crypto_stage, parallel, partial_result, trace
 from core.job_context import ScanCommitError
 from core.partial_result import ScanProgress
 from core.line_numbers import number_lines
@@ -265,7 +265,10 @@ def _run_fmea(
                     previous_names=previous_names(locked) or None,
                     **({"part": (i + 1, len(parts))} if multi else {}),
                 ), list[FailureMode]), list(range(len(prompt_codes))))
+            trace.counts(items_in=len(prompt_codes), items_out=sum(len(b) for b in per_batch))            # B-098
     failures, origin = merge_failures(per_batch) if multi else (per_batch[0], [0] * len(per_batch[0]))
+    if len(failures) < sum(len(b) for b in per_batch):
+        trace.event("item_dropped", stage="saboteur", reason="duplicate_of_other_batch", n=sum(len(b) for b in per_batch) - len(failures))
     if cap is not None:
         # Locked findings are never cut by the cap, wherever they sit; new findings fill the rest
         room = max_failure_modes
@@ -276,6 +279,8 @@ def _run_fmea(
             elif room > 0:
                 keep.append(k)
                 room -= 1
+        if len(keep) < len(failures):
+            trace.event("item_dropped", stage="saboteur", reason="over_cap", n=len(failures) - len(keep))
         failures, origin = [failures[k] for k in keep], [origin[k] for k in keep]
 
     # Imported SARIF findings (B-045, ADR-028) join the findings, wherever the cap fell; the same stages score them
@@ -303,6 +308,7 @@ def _run_fmea(
             reports += group_reports
             for k, assessment in zip(groups[i], group_controls):
                 controls[k] = assessment
+        trace.counts(items_in=len(failures), items_out=len(failures) if not fast else 0)
         scenario_linkage = reports[0] if len(reports) == 1 else merge_linkage(reports)
         controls = [c or ControlAssessment(failure_mode=f.failure_mode, controls={}, control_maturity="Not assessed", gaps=["not assessed"])
                     for f, c in zip(failures, controls)]
@@ -322,6 +328,8 @@ def _run_fmea(
     if any(f.source != "fmea" for f in failures):
         failures, kept, dropped = merge_by_place(failures)
         controls, root_causes = [controls[k] for k in kept], [root_causes[k] for k in kept]
+        if dropped:
+            trace.event("item_dropped", stage="root_cause", reason="merged_by_place", n=dropped)
         imported_summary = {"added": imported_summary["added"] - dropped, "merged": imported_summary["merged"] + dropped}
     domains = {rc.failure_mode: rc.primary for rc in root_causes if rc.primary != "unclassified"}
 
@@ -336,6 +344,11 @@ def _run_fmea(
     for k, fid in enumerate(fids):
         row = next((r for r in locked if r["finding_id"] == fid), None)
         failures[k] = failures[k].model_copy(update={"finding_id": fid, **({"failure_mode": row["failure_mode"]} if row else {})})
+    for f in failures:                                              # B-098: where each finding came from, and B-072's citation check
+        trace.event("item_created", stage="paths" if found is not None else "saboteur", finding_id=f.finding_id,
+                    locked=int(f.finding_id in locked_rpn), imported=int(f.source != "fmea"))
+    from core.chat import split_code_blob as _split_blob
+    trace.check_citations(failures, _split_blob(code))
 
     # Single batched actuary call — locked scenarios short-circuit (no LLM call)
     progress.record(failures=failures, controls=controls, root_causes=root_causes)
@@ -348,6 +361,10 @@ def _run_fmea(
                 business_context=biz_ctx,
                 locked_rpn=locked_rpn if locked_rpn else None,
             ), list[RiskScore])
+        trace.counts(items_in=len(failures), items_out=len(risks))
+    for f, r in zip(failures, risks):
+        trace.event("score_set", stage="actuary", finding_id=f.finding_id, severity=r.severity, occurrence=r.occurrence,
+                    detection=r.detection, rpn=r.rpn, locked=int(f.finding_id in locked_rpn))
 
     # Per-failure SRE (complex plans benefit from focused attention)
     progress.record(risks=risks)
@@ -365,6 +382,7 @@ def _run_fmea(
             for k, (f, c, r) in enumerate(zip(failures, controls, risks))
         ]
         skipped_plans = [] if fast else [failures[k].failure_mode for k in range(len(failures)) if k not in planned]
+        trace.counts(items_in=len(failures), items_out=len(planned))
 
     # ── Validator (single batched call) ────────────────────────────────────────
     progress.record(remediations=remediations)
@@ -374,6 +392,7 @@ def _run_fmea(
         for s_, e_ in _chunks(len(failures)):
             validations += [ValidationResult(failure_mode=f.failure_mode) for f in failures[s_:e_]] if fast else checkpoints.resumable(
                 "validator", f"chunk:{s_}", lambda: run_validator(failures[s_:e_], risks[s_:e_]), list[ValidationResult])
+        trace.counts(items_in=len(failures), items_out=0 if fast else len(validations))
 
     # Apply validated score adjustments — locked scenarios are exempt.
     # The validator is an LLM agent and is non-deterministic; applying its
@@ -383,6 +402,10 @@ def _run_fmea(
         if failures[i].finding_id in locked_rpn:
             continue  # score is locked — validator cannot override it
         risks[i] = apply_validation(risk, validation)
+        if risks[i].rpn != risk.rpn or (risks[i].severity, risks[i].occurrence, risks[i].detection) != (risk.severity, risk.occurrence, risk.detection):
+            trace.event("score_adjusted", stage="validator", finding_id=failures[i].finding_id, severity=risks[i].severity,
+                        occurrence=risks[i].occurrence, detection=risks[i].detection, rpn=risks[i].rpn, from_severity=risk.severity,
+                        from_occurrence=risk.occurrence, from_detection=risk.detection, from_rpn=risk.rpn, delta_rpn=risks[i].rpn - risk.rpn)
 
     # ── Semantic deduplication: fix any LLM renames despite constraint ────────
     if locked and workspace_id:
@@ -461,6 +484,9 @@ def _run_fmea(
     with agent_span("linker"):
         chains, chains_stats = chain_linker.empty("skipped") if fast else _link_findings(failures, risks, code)
     progress.record(chains=chains, chains_stats=chains_stats)
+    for reason, key in (("unevidenced_edge", "rejected_by_verifier"), ("over_cap", "rejected_by_caps"), ("failed_schema", "rejected_output")):
+        if chains_stats.get(key):
+            trace.event("rejected", stage="linker", reason=reason, n=int(chains_stats[key]))
 
     # ── Eval persistence + drift detection ────────────────────────────────────
     drift_alerts = []

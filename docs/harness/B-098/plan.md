@@ -1,0 +1,2 @@
+# B-098 phase 1 plan (tests/test_b098_agent_trace.py, test first)
+One span per stage with model, digest, time, tokens, cost, counts; repair and truncation warnings; citation outside the file; baseline in time and tokens; count against history; job shows warnings and the stream carries them, scan completes; dropped items with reasons (duplicate, cap, linker rejections); chain order (actuary, validator, human); writer refuses text and unlisted values; planted secrets; retention and delete with project; resumed spans flagged and attempt numbered; routes.

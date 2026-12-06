@@ -434,6 +434,14 @@ def _migrate_8_pr_check_time_budget(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE pr_check_config ADD COLUMN time_budget_s INTEGER DEFAULT 300")
 
 
+def _migrate_9_agent_trace(conn: sqlite3.Connection) -> None:
+    """B-098 (ADR-045): the agent decision trace, one span per stage per scan and small events for decisions."""
+    from memory import trace_store
+    for statement in trace_store._DDL.split(";"):                 # one at a time: executescript would end the migration's transaction
+        if statement.strip():
+            conn.execute(statement)
+
+
 MIGRATIONS = [
     migrations.Migration(1, "baseline schema", _migrate_1_baseline, atomic=False),     # manages its own transaction (the scenarios rebuild)
     migrations.Migration(2, "scan_jobs and spend_log tables", _migrate_2_job_and_spend_tables),
@@ -443,6 +451,7 @@ MIGRATIONS = [
     migrations.Migration(6, "scan_checkpoints and the job's attempt, resumed_from_stage and run_json", _migrate_6_scan_checkpoints),
     migrations.Migration(7, "scan_jobs.budget_warnings and estimate_usd", _migrate_7_budget_warnings_and_estimate),
     migrations.Migration(8, "pr_check_config.time_budget_s", _migrate_8_pr_check_time_budget),
+    migrations.Migration(9, "trace_spans and trace_events", _migrate_9_agent_trace),
 ]
 
 
@@ -1621,6 +1630,11 @@ def list_portfolios() -> list[dict]:
 
 def delete_portfolio(portfolio_id: int) -> None:
     """Delete a portfolio and its projects."""
+    conn = get_db()
+    try:
+        _delete_traces_of_projects([r["id"] for r in conn.execute("SELECT id FROM projects WHERE portfolio_id=?", (portfolio_id,)).fetchall()])
+    finally:
+        conn.close()
     with _lock:
         conn = get_db()
         try:
@@ -1812,8 +1826,18 @@ def update_project(
             conn.close()
 
 
+def _delete_traces_of_projects(project_ids: list[int]) -> None:
+    """B-098 (ADR-045): a project's traces go with the project."""
+    from memory import trace_store
+    for project_id in project_ids:
+        workspace_id = workspace_id_for_project(project_id)
+        if workspace_id is not None:
+            trace_store.delete_for_workspace(workspace_id)
+
+
 def delete_project(project_id: int) -> None:
     """Delete a single project row."""
+    _delete_traces_of_projects([project_id])
     with _lock:
         conn = get_db()
         try:

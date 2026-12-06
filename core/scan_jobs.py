@@ -13,7 +13,7 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 
-from core import budget, checkpoints, job_context
+from core import budget, checkpoints, job_context, trace
 from core.job_context import ScanCommitError
 from core.provider_block import ProviderBlocked
 from memory import scan_jobs as store
@@ -170,7 +170,8 @@ def _run(job_id: int, body, broker: Broker, future: Future, main: bool, source, 
         broker.publish({"stage": stage, "status": "running"})
 
     try:
-        with budget.warning_sink(warnings):
+        with budget.warning_sink(warnings), trace.warning_sink(lambda stage, reason, n: broker.publish(     # B-072: on the progress stream
+                {"stage": "stage_warning", "in_stage": stage, "reason": reason, "n": n})):
             result, extra = body(job_id, on_progress)
         store.finish(job_id, "completed", result=result, source=keep, workspace=workspace if keep else None)
         if not result.get("budget_reached"):
@@ -259,12 +260,18 @@ def resume(job_id: int, make_body, *, continuing: bool = False, spec_update: dic
     return Handle(job_id, future)
 
 
+def trace_events(job_id: int) -> list[dict]:
+    from memory import trace_store
+    return trace_store.events_for_job(job_id, "warning")
+
+
 def view(job_id: int) -> dict | None:
     job = store.get(job_id)
     if job is None:
         return None
     return {k: job[k] for k in ("id", "kind", "state", "workspace_id", "owner_user_id", "created_at", "started_at", "finished_at", "stage", "stages_done",
                                 "cost_usd", "budget_reached", "result_scan_id", "error_stage", "error_message", "attempt", "resumed_from_stage", "budget_warnings")} | {
+        "warnings": [{"stage": e["stage"], "reason": e["reason"], "n": e["n"]} for e in trace_events(job_id)],
         "resumable": _resume_point(job) is not None, "continuable": _resume_point(job, True) is not None, "result": job["result"]}
 
 
