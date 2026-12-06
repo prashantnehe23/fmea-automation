@@ -85,6 +85,7 @@ class ScanRequest(BaseModel):
     force_rerun: bool = False
     discovery: str = Field("scenarios", pattern="^(scenarios|paths)$")   # 'paths': exploit paths across components (B-028 phase B)
     max_spend_usd: float | None = Field(None, gt=0)   # B-063: lowers this scan's ceiling; never raises it
+    confirmed_estimate_usd: float | None = Field(None, ge=0)   # B-097: the estimate the person saw and accepted
 
 
 class RemediateRequest(BaseModel):

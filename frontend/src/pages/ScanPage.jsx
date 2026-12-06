@@ -23,7 +23,8 @@ import FindingChanges from '../components/FindingChanges';
 import KpiRow from '../components/KpiRow';
 import { SCOPE_LABEL, ALL_RISKS } from '../data';
 import { filterRisks, getSelectionLabel, aggregateBy } from '../helpers';
-import { streamGithubScan, streamScan, STAGE_LABELS, deleteWorkspaceScenarios, previewGithubRepo } from '../api';
+import { streamGithubScan, streamScan, STAGE_LABELS, deleteWorkspaceScenarios, previewGithubRepo, continueScan, watchScan, EstimateRequired } from '../api';
+import { BudgetWarning, EstimateConfirm } from '../components/SpendNotices';
 
 // ── Stage order constants ─────────────────────────────────────────────────────
 
@@ -234,7 +235,7 @@ function ScopeNote({ scope }) {
 
 // ── Scan complete banner ──────────────────────────────────────────────────────
 
-export function ScanComplete({ result, repo }) {
+export function ScanComplete({ result, repo, onContinue }) {
   const risks        = result?.risks ?? [];
   const critical     = risks.filter(r => r.priority === 'Critical').length;
   const high         = risks.filter(r => r.priority === 'High').length;
@@ -247,7 +248,7 @@ export function ScanComplete({ result, repo }) {
 
   return (
     <div className="mt-5 p-5 rounded-2xl border border-green-200 bg-green-50 space-y-3">
-      <PartialNotice result={result} />
+      <PartialNotice result={result} onContinue={onContinue} />
       {/* Source + registry badges */}
       <div className="flex flex-wrap items-center gap-2">
         {result?.model && <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white border border-green-200 text-green-700" title="The model that produced this result">{result.model}</span>}
@@ -460,6 +461,9 @@ export default function ScanPage({
   // B-028 phase 0: a large repository takes several passes. Show the estimate and ask before spending it.
   const [deepScan, setDeepScan] = useState(false);                 // hunt exploit paths across components (B-028 phase B)
   const [pendingEstimate, setPendingEstimate] = useState(null);   // { repoUrl, forceRerun, estimate }
+  const [confirmation, setConfirmation] = useState(null);         // B-097: { estimate, start } the server asked the person to confirm
+  const [budgetWarning, setBudgetWarning] = useState(null);       // B-097: the latest 70 / 80 / 90 % notice of the running scan
+  const [jobId, setJobId] = useState(null);                       // B-097: the finished scan's job, to continue it if the limit stopped it
   const starting = useRef(false);        // a second click while the estimate is being fetched must not start a second scan
   const runGithubScan = async (repoUrl, forceRerun = false, files = null) => {
     if (starting.current) return;
@@ -476,8 +480,10 @@ export default function ScanPage({
     }
   };
 
-  const runGithubScanNow = async (repoUrl, forceRerun = false, files = null) => {
+  const runGithubScanNow = async (repoUrl, forceRerun = false, files = null, confirmed = null) => {
     setPendingEstimate(null);
+    setConfirmation(null);
+    setBudgetWarning(null);
     setScan(true);
     setScanError('');
     setScanErrorAction(null);
@@ -492,17 +498,23 @@ export default function ScanPage({
       : null;
 
     try {
-      for await (const event of streamGithubScan(repoUrl, ws, null, forceRerun, files, files ? 1 : undefined, deepScan ? 'paths' : 'scenarios')) {
+      for await (const event of streamGithubScan(repoUrl, ws, null, forceRerun, files, files ? 1 : undefined, deepScan ? 'paths' : 'scenarios', confirmed)) {
         if (event.stage === 'complete') {
           setStages(prev => prev.map(s => ({ ...s, status: 'done' })));
           setResult(event.result);
+          setJobId(event.scan_id);
           setRepoInfo(event.repo ?? null);
           setScan(false);
           onScanComplete?.(event.scan_id, event.result, project?.id, repoUrl);
+        } else if (event.stage === 'error' && event.code === 'estimate_confirmation_required') {      // B-097: show it, start only on a yes
+          setConfirmation({ estimate: event.estimate, start: () => runGithubScanNow(repoUrl, forceRerun, files, event.estimate.usd) });
+          setScan(false);
         } else if (event.stage === 'error') {
           setScanError(event.msg ?? 'Scan failed');
           setScanErrorAction(event.action ?? null);
           setScan(false);
+        } else if (event.stage === 'budget_warning') {
+          setBudgetWarning(event);
         } else {
           setStages(prev => prev.map(s => {
             const idx = order.indexOf(s.stage);
@@ -521,8 +533,10 @@ export default function ScanPage({
 
   // ── Code-paste scan runner (fallback) ───────────────────────────────────────
 
-  const runCodeScan = async () => {
+  const runCodeScan = async (confirmed = null) => {
     if (!pasteCode.trim()) return;
+    setConfirmation(null);
+    setBudgetWarning(null);
     setScan(true);
     setScanError('');
     setScanErrorAction(null);
@@ -537,16 +551,19 @@ export default function ScanPage({
       : null;
 
     try {
-      for await (const event of streamScan(pasteCode, ws, null, false, deepScan ? 'paths' : 'scenarios')) {
+      for await (const event of streamScan(pasteCode, ws, null, false, deepScan ? 'paths' : 'scenarios', confirmed)) {
         if (event.stage === 'complete') {
           setStages(prev => prev.map(s => ({ ...s, status: 'done' })));
           setResult(event.result);
+          setJobId(event.scan_id);
           setScan(false);
           onScanComplete?.(event.scan_id, event.result, project?.id, null);
         } else if (event.stage === 'error') {
           setScanError(event.msg ?? 'Scan failed');
           setScanErrorAction(event.action ?? null);
           setScan(false);
+        } else if (event.stage === 'budget_warning') {
+          setBudgetWarning(event);
         } else {
           setStages(prev => prev.map(s => {
             const idx = order.indexOf(s.stage);
@@ -558,7 +575,47 @@ export default function ScanPage({
         }
       }
     } catch (err) {
-      setScanError(String(err));
+      if (err instanceof EstimateRequired) {                                  // B-097: show the prediction, start only on a yes
+        setConfirmation({ estimate: err.estimate, start: () => runCodeScan(err.estimate.usd) });
+      } else {
+        setScanError(String(err));
+      }
+      setScan(false);
+    }
+  };
+
+  // B-097: carry on a scan the spend limit stopped, on the same job; what it already finished is not paid for again
+  const continueStopped = async () => {
+    setScan(true);
+    setScanError('');
+    setBudgetWarning(null);
+    const order = stageOrder;
+    setStages(order.map(s => ({ stage: s })));
+    try {
+      await continueScan(jobId);
+      for await (const event of watchScan(jobId)) {
+        if (event.stage === 'complete') {
+          setStages(prev => prev.map(s => ({ ...s, status: 'done' })));
+          setResult(event.result);
+          setScan(false);
+          onScanComplete?.(event.scan_id, event.result, project?.id, null);
+        } else if (event.stage === 'error') {
+          setScanError(event.msg ?? 'Scan failed');
+          setScan(false);
+        } else if (event.stage === 'budget_warning') {
+          setBudgetWarning(event);
+        } else {
+          setStages(prev => prev.map(s => {
+            const idx = order.indexOf(s.stage);
+            const cur = order.indexOf(event.stage);
+            if (idx < cur)  return { ...s, status: 'done' };
+            if (idx === cur) return { ...s, status: 'running' };
+            return s;
+          }));
+        }
+      }
+    } catch (err) {
+      setScanError(err.message ?? String(err));
       setScan(false);
     }
   };
@@ -706,7 +763,7 @@ export default function ScanPage({
                 {showPaste ? 'Hide' : 'Or paste code directly (no repo needed)'}
               </button>
             </div>
-            {showPaste && <CodePastePanel code={pasteCode} onChange={setPasteCode} onRun={runCodeScan} deepScan={deepScan} onDeepScan={setDeepScan} />}
+            {showPaste && <CodePastePanel code={pasteCode} onChange={setPasteCode} onRun={() => runCodeScan()} deepScan={deepScan} onDeepScan={setDeepScan} />}
           </div>
         )}
 
@@ -758,7 +815,7 @@ export default function ScanPage({
                 {showPaste ? 'Hide' : 'Or paste code directly'}
               </button>
             </div>
-            {showPaste && <CodePastePanel code={pasteCode} onChange={setPasteCode} onRun={runCodeScan} />}
+            {showPaste && <CodePastePanel code={pasteCode} onChange={setPasteCode} onRun={() => runCodeScan()} />}
           </div>
         )}
 
@@ -845,7 +902,7 @@ export default function ScanPage({
                 {showPaste ? 'Hide' : 'Or paste code directly'}
               </button>
             </div>
-            {showPaste && <CodePastePanel code={pasteCode} onChange={setPasteCode} onRun={runCodeScan} />}
+            {showPaste && <CodePastePanel code={pasteCode} onChange={setPasteCode} onRun={() => runCodeScan()} />}
           </div>
         )}
 
@@ -853,10 +910,14 @@ export default function ScanPage({
         {scanning && stages.length > 0 && (
           <ProgressPanel stages={stages} stageOrder={stageOrder} error={scanError} />
         )}
+        {scanning && <BudgetWarning warning={budgetWarning} />}
+        {!scanning && confirmation && (
+          <EstimateConfirm estimate={confirmation.estimate} onConfirm={confirmation.start} onCancel={() => setConfirmation(null)} />
+        )}
 
         {/* ── Done: result banner ──────────────────────────────────── */}
         {!scanning && result && (
-          <ScanComplete result={result} repo={repoInfo} />
+          <ScanComplete result={result} repo={repoInfo} onContinue={result?.budget_reached && jobId ? continueStopped : undefined} />
         )}
 
         {/* ── Error banner ─────────────────────────────────────────── */}

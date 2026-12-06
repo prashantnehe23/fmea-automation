@@ -54,7 +54,8 @@ class Rig:
         return make
 
     def start(self, workspace=WS, **kw):
-        spec = {"batches": CODES}
+        spec = {"batches": CODES, "max_spend_usd": None, "max_failure_modes": None, "force_rerun": True, "discovery": "scenarios",
+                "workspace": vars(workspace) if workspace else None, "scope": None, "known_paths": [], "repo": {}}
         ws_id = db.upsert_workspace(workspace) if workspace else None
         source = "\n\n".join(CODES)
         handle = scan_jobs.submit("github_scan", self.make_body(workspace=workspace, **kw)("github_scan", source, spec), workspace_id=ws_id,

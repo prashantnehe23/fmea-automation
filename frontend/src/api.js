@@ -90,6 +90,22 @@ export async function previewGithubRepo(repoUrl) {
  *   {stage: "complete",    scan_id: number, result: object, repo: object}
  *   {stage: "error",       msg: string}
  */
+/** B-097: a scan the person must confirm first; carries the prediction to show. */
+export class EstimateRequired extends Error {
+  constructor(estimate, message) { super(message); this.estimate = estimate; }
+}
+
+async function _failed(res) {
+  const text = await res.text();
+  if (res.status === 409) {
+    try {
+      const detail = JSON.parse(text).detail;
+      if (detail?.code === 'estimate_confirmation_required') throw new EstimateRequired(detail.estimate, detail.msg);
+    } catch (e) { if (e instanceof EstimateRequired) throw e; }
+  }
+  throw new Error(`HTTP ${res.status}: ${text}`);
+}
+
 export async function* streamGithubScan(
   repoUrl,
   workspace = null,
@@ -98,6 +114,7 @@ export async function* streamGithubScan(
   selectedFiles = null,
   maxBatches = undefined,      // passes over a large repository; omitted = the server default
   discovery = 'scenarios',     // 'paths' hunts exploit paths across components and verifies them (B-028 phase B)
+  confirmedEstimate = null,    // B-097: the estimate the person saw and accepted
 ) {
   const res = await apiFetch(`${BASE}/api/github/scan`, {
     method: 'POST',
@@ -110,6 +127,7 @@ export async function* streamGithubScan(
       selected_files: selectedFiles,
       max_batches: maxBatches,
       discovery,
+      confirmed_estimate_usd: confirmedEstimate,
     }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
@@ -138,6 +156,7 @@ export async function* streamScan(
   maxFailureModes = 7,
   forceRerun = false,
   discovery = 'scenarios',
+  confirmedEstimate = null,    // B-097: the estimate the person saw and accepted
 ) {
   const res = await apiFetch(`${BASE}/api/scan`, {
     method: 'POST',
@@ -148,8 +167,29 @@ export async function* streamScan(
       max_failure_modes: maxFailureModes,
       force_rerun: forceRerun,
       discovery,
+      confirmed_estimate_usd: confirmedEstimate,
     }),
   });
+  if (!res.ok) await _failed(res);
+  yield* _readSSE(res);
+}
+
+/** B-097: spend today and the running scan against their ceilings, for the meter. */
+export async function getUsage(projectId) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/usage`);
+  return _json(res, `Could not read the spend limits (HTTP ${res.status}).`);
+}
+
+/** B-097: carry on a scan the spend limit stopped; watch it with watchScan. */
+export async function continueScan(scanId) {
+  const res = await apiFetch(`${BASE}/api/scans/${scanId}/continue`, { method: 'POST' });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Could not continue the scan (HTTP ${res.status}).`);
+  return res.json();
+}
+
+/** GET /api/scans/{id}/events — the stream of a job that is already running. */
+export async function* watchScan(scanId) {
+  const res = await apiFetch(`${BASE}/api/scans/${scanId}/events`);
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
   yield* _readSSE(res);
 }

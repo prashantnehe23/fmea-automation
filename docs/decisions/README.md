@@ -56,4 +56,4 @@ is reversed, a new ADR supersedes it rather than editing the old one.
 | [ADR-041](ADR-041-stable-finding-id.md) | Stable Finding Id Across API, UI and Child Records | Accepted | 2026-12-05 |
 | [ADR-042](ADR-042-scans-as-durable-jobs.md) | Scans as Durable Jobs with One Id and a Bounded Queue | Accepted | 2026-12-05 |
 | [ADR-043](ADR-043-scan-stage-checkpoints-and-resume.md) | Scan Stage Checkpoints and Resume | Accepted | 2026-12-06 |
-| [ADR-044](ADR-044-spend-limits-by-key-owner.md) | Spend Limits by Key Owner, Cost Prediction, Warnings and Continuing Budget-Stopped Scans | Draft | 2026-12-06 |
+| [ADR-044](ADR-044-spend-limits-by-key-owner.md) | Spend Limits by Key Owner, Cost Prediction, Warnings and Continuing Budget-Stopped Scans | Accepted | 2026-12-06 |

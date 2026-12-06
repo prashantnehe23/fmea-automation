@@ -1,6 +1,6 @@
 # ADR-044: Spend Limits by Key Owner, Cost Prediction, Warnings and Continuing Budget-Stopped Scans
 
-**Status:** Draft (awaiting the engineer)  **Date:** 2026-12-06  **Backlog:** B-097  **Builds on:** B-063 (spend ceilings, `core/budget.py`, partial results), [ADR-042](ADR-042-scans-as-durable-jobs.md) (jobs and events), [ADR-043](ADR-043-scan-stage-checkpoints-and-resume.md) (checkpoints and resume), `core/estimate.py` (B-028 phase 0), [ADR-026](ADR-026-deployment-model.md) (one install, one organisation)
+**Status:** Accepted (engineer, 2026-12-06; answers under Decided)  **Date:** 2026-12-06  **Backlog:** B-097  **Builds on:** B-063 (spend ceilings, `core/budget.py`, partial results), [ADR-042](ADR-042-scans-as-durable-jobs.md) (jobs and events), [ADR-043](ADR-043-scan-stage-checkpoints-and-resume.md) (checkpoints and resume), `core/estimate.py` (B-028 phase 0), [ADR-026](ADR-026-deployment-model.md) (one install, one organisation)
 
 ## Context
 B-063 gives every scan, request and project-day a ceiling, and stops a scan at the stage boundary with a partial result (B-094 shows it). Four gaps remain, and the engineer's answer to each depends on who pays for the model:
@@ -46,3 +46,18 @@ B-063 gives every scan, request and project-day a ceiling, and stops a scan at t
 4. **Confirm before start** (decision 5) is enforced by the server for the platform key only. Should it also be enforced when an estimate exceeds a share of the ceiling in customer mode (for example above 50%)?
 5. **Continuation is cumulative against the ceiling** (decision 8): a platform-key scan stopped at the hard limit cannot be continued, and a scan the person limited to less than the hard limit can be continued up to it. Is that the intended meaning of "only within the hard limit"?
 6. **Calibration** (decision 4) uses the project's last five scans; acceptable, or show only the uncalibrated estimate in this item?
+
+## Decided (engineer, 2026-12-06)
+1. The mode is one per install, set by the operator environment variable `FMEA_KEY_OWNER` (`platform` or `customer`, default `customer`). Per-organisation modes are a possible later item.
+2. The hard platform ceilings come from operator environment variables (`FMEA_PLATFORM_CEILING_SCAN_USD`, `_REQUEST_USD`, `_DAY_USD`) with defaults of $2 / $0.50 / $10, so pricing can change without a release.
+3. Enterprise is the same mode as BYOK (`customer`). In customer mode the prediction is always shown, and confirmation is required only when the estimate is above 50% of the per-scan ceiling. Platform mode always requires confirmation. The PR check is unaffected.
+4. No separate enterprise confirm-always mode.
+5. Continuation is cumulative against the ceiling (decision 8).
+6. The prediction is calibrated from the project's last five scans, and both the raw and the calibrated figures are shown.
+
+## As built (B-097, 2026-12-06)
+- `core/budget.py`: `key_owner`, `hard_ceiling`, `effective_limit` (the setting, never above the hard value), `Warnings` (thresholds 70, 80, 90 once each under a lock, started per job through a context variable so parallel batches and continuations share it). `core/predict.py`: the calibrated prediction and the confirmation rule (the figure the person saw, within 10%).
+- Routes: `POST /api/scan/estimate`, `GET /api/projects/{id}/usage`, `POST /api/scans/{id}/continue`; scan requests carry `confirmed_estimate_usd`; a missing or different confirmation is HTTP 409 on the paste route and an error event with the prediction on the GitHub route (the person confirms the figure for the files that will actually be scanned). `GET /api/settings/spend` adds `key_owner` and `hard`.
+- Migration 7 adds `scan_jobs.budget_warnings` and `estimate_usd` (the raw estimate each scan started with, which the calibration compares with its cost).
+- A budget-stopped job keeps its checkpoints; its continuation runs with the remaining ceiling (the per-scan ceiling minus what the job already spent) and warns against the whole job's spend.
+- The header shows the meter, the scan page the confirmation and the warning, and a partial result a Continue button.

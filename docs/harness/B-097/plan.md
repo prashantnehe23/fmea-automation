@@ -1,0 +1,2 @@
+# B-097 plan (tests/test_b097_spend_by_key_owner.py and frontend/src/__tests__/SpendLimits.test.jsx, test first)
+Hard ceilings in platform mode; customer ceilings by administrators; prediction and confirmation (both modes); calibration; warnings once each with parallel batches; usage route; continue on the same job without repeating units and with the findings of an uninterrupted run; platform key cannot continue past the hard limit; customer continues after the ceiling is raised; meter, confirmation, warning and Continue in the UI.
