@@ -270,3 +270,17 @@ def link(nodes: list[dict], files: dict, ask, chunk: int = CHUNK, unit=None) -> 
 
 
 TAG_TYPE = tuple[dict | None, int]                              # what one chunk's model call returns, for the checkpoint store
+
+
+def chains_turtle(chains: dict | None) -> str:
+    """The stored chains as Turtle. Byte-stable: the serializer sorts and de-duplicates, so identical rescans give identical text."""
+    return ontology.to_turtle([tuple(t) for t in (chains or {}).get("triples", [])])
+
+
+def chain_weights(chains: dict | None) -> dict[str, int]:
+    """Finding id to the sum of the RPN of the chains it is on. A finding on no chain is absent (weight 0)."""
+    weights: Counter = Counter()
+    for c in (chains or {}).get("chains", []):
+        for f in c["findings"]:
+            weights[f] += c["rpn"]
+    return dict(weights)
