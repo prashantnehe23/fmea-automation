@@ -47,10 +47,10 @@ def get_model_name() -> str:
 # in one executor thread, so scans never mix; work handed on with asyncio.to_thread or contextvars.copy_context()
 # keeps adding to the same scan's counters.
 class _Usage:
-    __slots__ = ("calls", "prompt", "completion", "salvaged", "retries")
+    __slots__ = ("calls", "prompt", "completion", "salvaged", "retries", "repaired", "truncated")
 
     def __init__(self) -> None:
-        self.calls = self.prompt = self.completion = self.salvaged = self.retries = 0
+        self.calls = self.prompt = self.completion = self.salvaged = self.retries = self.repaired = self.truncated = 0
 
 
 _usage_var: contextvars.ContextVar[_Usage | None] = contextvars.ContextVar("fmea_scan_usage", default=None)
@@ -197,6 +197,20 @@ def get_call_count() -> int:
 
 def get_retry_count() -> int:
     return _current_usage().retries
+
+
+def _note(**counts: int) -> None:
+    """B-098: a reply that needed repair, or was cut short, is counted on the scan's usage so the stage's trace record can say so."""
+    usage = _current_usage()
+    with _usage_lock:
+        for name, n in counts.items():
+            setattr(usage, name, getattr(usage, name) + n)
+
+
+def get_repair_marks() -> tuple[int, int]:
+    """(replies that needed repair or a continuation, replies cut short or salvaged) so far in this scan."""
+    usage = _current_usage()
+    return usage.repaired, usage.truncated + usage.salvaged
 
 
 def get_salvage_count() -> int:
@@ -354,9 +368,12 @@ def call_llm(prompt: str, *, max_tokens: int = 4096) -> str:
         # A model that restarts instead of resuming begins a fresh answer: use it alone.
         text = more if _JSON_STARTED.match(more) else text + more
 
+    if continuations:
+        _note(repaired=continuations)
     if not wants_json or _parses(text):
         if finish == "length":
             _log.warning("%s reply still truncated after %d continuations", model, continuations)
+            _note(truncated=1)
         return text
 
     # 3. Analysis without the JSON (or JSON cut off before a continuation): ask for the JSON,
@@ -378,6 +395,7 @@ def call_llm(prompt: str, *, max_tokens: int = 4096) -> str:
         if salvaged is not None:
             _log.warning("%s JSON was truncated at the output limit; salvaged %d of %d chars",
                          model, len(salvaged), len(text))
+            _note(truncated=1)
             return salvaged
         raise RuntimeError(
             f"{model} reply was cut off at the model's {cap}-token output limit before any "
@@ -699,10 +717,16 @@ def extract_json_text(text: str) -> str:
       - Bare JSON with explanatory prose before/after
       - Trailing commas, // comments, /* */ comments, ellipsis (newer models)
     """
+    def fix(piece: str) -> str:
+        repaired = _repair_json(piece)
+        if repaired != piece:
+            _note(repaired=1)                                  # B-098: the reply was not valid JSON as sent
+        return repaired
+
     # Strip markdown code fences (```json or ```)
     fenced = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
     if fenced:
-        return _repair_json(fenced.group(1).strip())
+        return fix(fenced.group(1).strip())
 
     # Find the first { or [ and the matching last } or ]
     first_brace = text.find("{")
@@ -723,6 +747,6 @@ def extract_json_text(text: str) -> str:
 
     end = text.rfind(close)
     if end == -1:
-        return _repair_json(text[start:].strip())
+        return fix(text[start:].strip())
 
-    return _repair_json(text[start : end + 1].strip())
+    return fix(text[start : end + 1].strip())

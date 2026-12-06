@@ -34,6 +34,9 @@ def purge_now() -> int:
     from memory import scan_jobs
     days = retention_days()
     scan_jobs.purge_sources((datetime.now() - timedelta(days=days)).isoformat())      # B-060: a finished job's copy of the code
+    from core.settings import get_setting
+    from memory import trace_store
+    trace_store.purge(int(get_setting("trace_retention_days") or 180))              # B-098: traces have their own period
     return db.purge_expired_sources(days)
 
 

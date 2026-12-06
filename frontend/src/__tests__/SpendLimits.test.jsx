@@ -9,7 +9,7 @@ vi.mock('../api', async (importOriginal) => ({
   getFindingChanges: vi.fn().mockResolvedValue(null),
 }));
 import * as api from '../api';
-import { UsageMeter, EstimateConfirm, BudgetWarning, level } from '../components/SpendNotices';
+import { UsageMeter, EstimateConfirm, BudgetWarning, StageWarnings, level } from '../components/SpendNotices';
 import { ScanComplete } from '../pages/ScanPage';
 
 const usage = (day, running = null) => ({
@@ -87,5 +87,15 @@ describe('Continuing a scan the spend limit stopped, B-097', () => {
   it('offers nothing to continue on a complete scan', () => {
     render(<ScanComplete result={{ ...partial, budget_reached: false }} onContinue={() => {}} />);
     expect(screen.queryByText('Continue this scan')).not.toBeInTheDocument();
+  });
+});
+
+describe('Stage notices while a scan runs, B-072', () => {
+  it('lists each notice in words, and shows nothing without any', () => {
+    const { rerender } = render(<StageWarnings warnings={[]} />);
+    expect(screen.queryByLabelText('Scan notices')).not.toBeInTheDocument();
+    rerender(<StageWarnings warnings={[{ in_stage: 'saboteur', reason: 'repaired_output', n: 2 }, { in_stage: 'surveyor', reason: 'truncated_reply', n: 1 }]} />);
+    expect(screen.getByText('saboteur: the model\'s reply needed repair')).toBeInTheDocument();
+    expect(screen.getByText('surveyor: a model reply was cut short')).toBeInTheDocument();
   });
 });
