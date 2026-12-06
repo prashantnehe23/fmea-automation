@@ -2118,6 +2118,7 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 - [ ] Every edge/chain is a validated triple with confidence and file:line evidence stored (test) *(phase a, schema level, vocabulary 0.6.0: `tests/test_ontology.py` chain tests; storage by the linker in phase c)*
 - [ ] LLM output violating the schema is rejected and retried, never stored (negative test)
 - [ ] Turtle export of chains is byte-stable across identical rescans (test)
+- [x] *(phase b, 2026-12-06)* Go in the tree-sitter code index, `tree-sitter-go==0.25.0` pinned (`tests/test_b079b_go_index.py`, fixtures `tests/fixtures/code_index_go/`)
 - [ ] Each **synthetic** fixture repo reproduces its labelled findings with correct file:line evidence (tests); the advisory-labelled public repositories are evaluated later with the B-046 baselines
 - [ ] Linker composes at least one multi-finding chain per synthetic fixture, rejects a planted impossible edge (negative control), and reproduces the retagged-action chain (positive control)
 - [ ] Chain scoring and cut-point ranking per ADR-037; remediator orders fixes by chain weight; before/after in in-memory rescan
@@ -2144,6 +2145,7 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 - **Phase 1 (deterministic, no model calls and no network at scan time):** inventory, drift, standards table, CBOM per scan and the PR-check criteria. It also adds the `Algorithm` and `CryptoAsset` classes to the ontology with a version bump.
 - **Phase 2 (after B-063 and B-073):** the remediator-stubs criterion, CBOM per release, the model context pass, the OSV/GHSA/`govulncheck` enrichers, the quantum-exposure rating (a separate rating, decided 2026-12-05) and the agility policy.
 - **Phase 2a (built 2026-12-05, PR split approved by the anchor):** the `crypto` stage (after `root_cause`), the bounded model context pass as validated triples, manifest versions, the OSV enricher (best effort, `FMEA_OSV_LOOKUP`, default on, decided 2026-12-05), vocabulary 0.3.0. Tests: `tests/test_b080_phase2a.py`. **Phase 2b (built 2026-12-05):** agility policy (API only, `projects.crypto_policy`, enforced each scan), deterministic remediator stubs, CBOM per release (`cbom_releases`); tests `tests/test_b080_phase2b.py`. **Phase 2c (built 2026-12-05):** quantum exposure as a separate per-asset rating (engineer's option 1; register severities unchanged; revisit after pilots), vocabulary 0.4.0; tests `tests/test_b080_phase2c.py`. All B-080 criteria are now ticked.
+- [x] *(rider, 2026-12-06)* Tests never make an outbound call: autouse guard on `urllib.request.urlopen` (`tests/test_b080_no_network.py`)
 
 ### B-081 · Live tier foundation: telemetry ingest + OCSF normalizer + ontology mapping `[ ]` PROPOSED — P2, ADR first (ADR-039, revised 2026-12-05; depends on B-087)
 

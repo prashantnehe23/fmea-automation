@@ -45,3 +45,21 @@ def _a_secret_key_so_keys_can_be_saved(monkeypatch):
 def _record_mode_allowed_in_tests(monkeypatch):
     """B-092: record mode needs FMEA_LLM_ALLOW_RECORD=1. The record/replay tests record on purpose; the guard's own tests delete it."""
     monkeypatch.setenv("FMEA_LLM_ALLOW_RECORD", "1")
+
+
+@pytest.fixture(autouse=True)
+def _no_outbound_urlopen(monkeypatch):
+    """B-080: a test must never reach the network. urllib.request.urlopen refuses every host but loopback unless the test patches it itself."""
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlparse
+
+    real = urllib.request.urlopen
+
+    def guarded(url, *args, **kwargs):
+        target = url.full_url if hasattr(url, "full_url") else str(url)
+        if urlparse(target).hostname not in ("127.0.0.1", "localhost", "::1"):
+            raise urllib.error.URLError(f"outbound call blocked in tests: {target}")
+        return real(url, *args, **kwargs)
+
+    monkeypatch.setattr(urllib.request, "urlopen", guarded)

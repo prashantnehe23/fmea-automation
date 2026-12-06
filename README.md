@@ -8,7 +8,7 @@
 
 ## What it does today
 
-1. **Scans a public GitHub repository.** The README is read for business context, and the code files in scope are sent to the model. Test files, vendored code and secrets are excluded or reported by name only. A code index (tree-sitter: Python, Java, C#, TypeScript and JavaScript) gives the chat and the validator call-graph navigation.
+1. **Scans a public GitHub repository.** The README is read for business context, and the code files in scope are sent to the model. Test files, vendored code and secrets are excluded or reported by name only. A code index (tree-sitter: Python, Java, C#, TypeScript, JavaScript and Go) gives the chat and the validator call-graph navigation.
 2. **Finds failure modes** with an attack chain, code evidence and file and line references (agent `saboteur`).
 3. **Scores each one** as Severity × Occurrence × Detection = RPN (agent `actuary`), calibrated to the project's business tier and user type. A catastrophic-severity floor stops high-impact items being ranked low.
 4. **Validates the scores** with a second model pass (`validator`) and records evaluation history.
