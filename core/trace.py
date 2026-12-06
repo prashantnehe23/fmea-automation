@@ -19,8 +19,6 @@ import re
 import threading
 from contextlib import contextmanager
 from datetime import datetime
-from datetime import datetime
-
 from memory import trace_store as store
 
 _log = logging.getLogger(__name__)
