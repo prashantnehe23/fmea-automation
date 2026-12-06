@@ -145,7 +145,7 @@ class BatchHarness(Harness):
     def _saboteur(self, code, context, **kw):
         self.saboteur_calls.append(kw)
         self.calls["saboteur"].append(code)
-        i = len(self.calls["saboteur"]) - 1
+        i = self.codes.index(code) if self.per_batch else 0      # B-074: batches run together, so the batch is told by its code, not by arrival order
         return list(self.per_batch[i]) if self.per_batch else list(self.next_failures)
 
     def _controls(self, failures, code):
@@ -160,6 +160,7 @@ class BatchHarness(Harness):
 
     def scan_batches(self, per_batch, codes, **kw):
         self.per_batch = per_batch
+        self.codes = [number_lines(c) for c in codes]
         for k in self.calls:
             self.calls[k].clear()
         self.saboteur_calls.clear()
@@ -194,7 +195,7 @@ def test_batches_are_scanned_separately_and_the_results_merged(bh):
     codes = ["# ── a.py ──\nbatch one", "# ── b.py ──\nbatch two", "# ── c.py ──\nbatch three"]
     result = bh.scan_batches([[failure("F1"), failure("Shared")], [failure("shared"), failure("F2")], [failure("F3")]], codes)
     assert len(bh.calls["saboteur"]) == 3 and len(bh.calls["surveyor"]) == 3
-    assert [c["part"] for c in bh.saboteur_calls] == [(1, 3), (2, 3), (3, 3)]
+    assert sorted(c["part"] for c in bh.saboteur_calls) == [(1, 3), (2, 3), (3, 3)]     # B-074: arrival order is not batch order
     assert sorted(f.failure_mode for f in result["failures"]) == ["F1", "F2", "F3", "Shared"]     # duplicate merged once
     assert {c[0]: c[1] for c in bh.calls["controls"]}[number_lines(codes[1])] == ["F2"]                         # controls see their own code
     assert len(result["risks"]) == len(result["remediations"]) == len(result["validations"]) == 4
