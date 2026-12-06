@@ -13,10 +13,12 @@ model calls made by worker threads are counted in the stage's token and repair t
 from __future__ import annotations
 
 import contextvars
+import json
 import logging
 import re
 import threading
 from contextlib import contextmanager
+from datetime import datetime
 from datetime import datetime
 
 from memory import trace_store as store
@@ -64,6 +66,7 @@ class _State:
     def __init__(self, run_id: str, workspace_id: int | None, model: str, job_id: int | None, attempt: int) -> None:
         self.run_id, self.workspace_id, self.model, self.job_id, self.attempt = run_id, workspace_id, model, job_id, attempt
         self.pending: dict[str, dict] = {}
+        self.buffer: list[tuple] = []                       # events wait here and are written in one transaction when a stage closes
 
 
 def begin(run_id: str, workspace_id: int | None, model: str) -> None:
@@ -81,7 +84,18 @@ def begin(run_id: str, workspace_id: int | None, model: str) -> None:
         _local.state = None
 
 
+def _flush(state: _State) -> None:
+    rows, state.buffer = state.buffer, []
+    try:
+        store.add_events(rows)
+    except Exception:
+        _log.warning("trace events dropped (%d)", len(rows), exc_info=True)
+
+
 def end() -> None:
+    state = _state()
+    if state is not None:
+        _flush(state)
     _local.state = None
 
 
@@ -114,7 +128,8 @@ def event(kind: str, *, stage: str | None = None, finding_id: str | None = None,
     stage = _stage(stage)
     try:
         detail = _clean(kind, finding_id, reason, n, numbers)
-        store.add_event(state.run_id, state.job_id, state.workspace_id, stage, finding_id, kind, reason, n, detail)
+        state.buffer.append((state.run_id, state.job_id, state.workspace_id, stage, finding_id, kind, reason, n,
+                             json.dumps(detail) if detail else None, datetime.now().isoformat()))
     except Exception:
         _log.warning("trace event dropped (%s)", kind, exc_info=True)
         return
@@ -178,12 +193,14 @@ def end_span(stage: str, started_at: str, duration_ms: float, prompt_tokens: int
                     provider=provider_for_model(state.model), prompt_version=prompt_version(), prompt_tokens=prompt_tokens,
                     completion_tokens=completion_tokens, cost_usd=cost_usd, items_in=pending.get("items_in"), items_out=pending.get("items_out"),
                     repairs=repairs, truncated=truncated, from_checkpoint=int(from_checkpoint))
-        store.add_span(**span)
+        rows, state.buffer = state.buffer, []
+        store.add_span_with_events(span, rows)               # the events of the work so far and the span, in one transaction
     except Exception:
         _log.warning("trace span dropped (%s)", stage, exc_info=True)
         return
     if status == "ok":
         _warn_about(state, stage, span)
+    _flush(state)
 
 
 def _warn_about(state: _State, stage: str, span: dict) -> None:
@@ -195,14 +212,15 @@ def _warn_about(state: _State, stage: str, span: dict) -> None:
             event("warning", stage=stage, reason="truncated_reply", n=span["truncated"])
         if span["from_checkpoint"]:
             return                                              # earlier attempts' numbers: not this run's behaviour
-        factor, base = _factor(), store.baseline(stage, state.model, state.run_id)
+        factor = _factor()
+        base, history = store.history(stage, state.model, state.workspace_id, state.run_id)
         tokens = span["prompt_tokens"] + span["completion_tokens"]
         if base.get("duration_ms") and span["duration_ms"] > factor * base["duration_ms"]:
             event("warning", stage=stage, reason="slower_than_baseline", n=int(span["duration_ms"]), baseline=int(base["duration_ms"]), factor=factor)
         if base.get("tokens") and tokens > factor * base["tokens"]:
             event("warning", stage=stage, reason="more_tokens_than_baseline", n=tokens, baseline=int(base["tokens"]), factor=factor)
         out = span["items_out"]
-        history = store.count_history(state.workspace_id, stage, state.run_id) if state.workspace_id and out is not None else []
+        history = history if out is not None else []
         if len(history) >= 3:
             middle = sorted(history)[len(history) // 2]
             if middle >= 3 and (out > factor * middle or out < middle / factor):
