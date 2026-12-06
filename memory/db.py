@@ -442,6 +442,14 @@ def _migrate_9_agent_trace(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _migrate_10_agent_scores(conn: sqlite3.Connection) -> None:
+    """B-098 phase 2 (ADR-045): per-agent scores and fixture eval runs."""
+    from memory import agent_score_store
+    for statement in agent_score_store._DDL.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
 MIGRATIONS = [
     migrations.Migration(1, "baseline schema", _migrate_1_baseline, atomic=False),     # manages its own transaction (the scenarios rebuild)
     migrations.Migration(2, "scan_jobs and spend_log tables", _migrate_2_job_and_spend_tables),
@@ -452,6 +460,7 @@ MIGRATIONS = [
     migrations.Migration(7, "scan_jobs.budget_warnings and estimate_usd", _migrate_7_budget_warnings_and_estimate),
     migrations.Migration(8, "pr_check_config.time_budget_s", _migrate_8_pr_check_time_budget),
     migrations.Migration(9, "trace_spans and trace_events", _migrate_9_agent_trace),
+    migrations.Migration(10, "agent_scores and eval_runs", _migrate_10_agent_scores),
 ]
 
 

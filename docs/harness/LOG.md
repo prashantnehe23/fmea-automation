@@ -56,11 +56,7 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-05 | B-094 | Build / Verify | Partial-scan notice, stage list, scan-list marker; 4 frontend tests; self-review only |
 | 2026-12-05 | B-062 | Design / Build / Verify | PRAGMA user_version migrations, online backup, backup/restore script, runbook followed by hand; flaky concurrent-open race fixed (root cause reproduced); 8 tests; self-review only |
 | 2026-12-05 | B-080 phase 2b | Design / Build / Verify | agility policy (API only), deterministic stubs, CBOM per release; criteria for stubs and release CBOM ticked; 2c next |
-| 2026-12-05 | B-080 phase 2b | Design / Build / Verify | agility policy (API only), deterministic stubs, CBOM per release; criteria for stubs and release CBOM ticked; 2c next |
 | 2026-12-05 | B-080 phase 2c | Design / Build / Verify | separate quantum_exposure rating (engineer option 1), register unchanged; vocabulary 0.4.0; ADR-038 dated decision; all B-080 criteria ticked |
-| 2026-12-05 | B-094 | Build / Verify | Partial-scan notice, stage list, scan-list marker; 4 frontend tests; self-review only |
-| 2026-12-05 | B-094 | Build / Verify | Partial-scan notice, stage list, scan-list marker; 4 frontend tests; self-review only |
-| 2026-12-05 | B-080 phase 2b | Design / Build / Verify | agility policy (API only), deterministic stubs, CBOM per release; criteria for stubs and release CBOM ticked; 2c next |
 | 2026-12-05 | B-064 | Design | ADR-027 amendment (Draft) written and sent to the anchor; no code until accepted |
 | 2026-12-05 | B-088 | Design / Build / Verify | gated catalog, inventory import (CSV, JSON), resolve, degree cap 25, vocabulary 0.5.0; per-portfolio scope; migration conversion pending B-062 |
 | 2026-12-05 | B-064 | Build / Verify | ADR-027 amendment accepted; project membership, central route scope check, body-scoped checks, token and stored-credential repository lists, migration 5; 49 matrix and behaviour tests; self-review only |
@@ -84,3 +80,4 @@ State for the feature-delivery harness. The feature list is `docs/BACKLOG.md` (t
 | 2026-12-06 | B-079 (e) | Build / Verify | fix order is greedy marginal (engineer decision; ADR-037 decision 5 amended): hub counted once, standalone not starved, no-chain order unchanged, each fix says what it removes; numbers on the fixtures and an added hub scenario |
 | 2026-12-06 | B-095 | Build / Verify | scan job strip (queued, running stage, cancel, resume), re-attach to a running scan after reload, plain queue-full message; reload listing of queued/failed/cancelled jobs waits for an API decision; linker stage label (B-079) |
 | 2026-12-06 | B-096 | Build / Verify | project members panel on the project page (list, role change, remove, add through a username search); GET /api/projects/{id}/member-candidates (owner or admin, 3 fields, min 2 chars, cap 10) |
+| 2026-12-06 | B-098 | Build / Verify | phase 2: per-agent rule and judge scores persisted with model and prompt digest; fixture eval runner (replay, live under a ceiling, split rule, per-agent delta) with the B-079 synthetic and the B-026 seeded fixtures; criteria proven by tests/test_b098_agent_eval.py |

@@ -1,0 +1,101 @@
+{
+  "chain:ci_release": {
+    "linker": {
+      "chain_precision": 1.0,
+      "chain_recall": 1.0,
+      "chain_score_exact": 1.0,
+      "evidence_validity": 1.0,
+      "planted_edge_rejected": 1.0
+    }
+  },
+  "chain:data_export": {
+    "linker": {
+      "chain_precision": 1.0,
+      "chain_recall": 1.0,
+      "chain_score_exact": 1.0,
+      "evidence_validity": 1.0,
+      "planted_edge_rejected": 1.0
+    }
+  },
+  "chain:web_admin": {
+    "linker": {
+      "chain_precision": 1.0,
+      "chain_recall": 1.0,
+      "chain_score_exact": 1.0,
+      "evidence_validity": 1.0,
+      "planted_edge_rejected": 1.0
+    }
+  },
+  "seeded:adversarial-api": {
+    "actuary": {
+      "placement": 1.0
+    },
+    "saboteur": {
+      "catastrophic_recall": 1.0,
+      "evidence_validity": 0.333,
+      "line_accuracy": 0.5,
+      "precision": 0.286,
+      "recall": 1.0
+    }
+  },
+  "seeded:chain-api": {
+    "actuary": {
+      "placement": 1.0
+    },
+    "saboteur": {
+      "catastrophic_recall": 1.0,
+      "evidence_validity": 0.952,
+      "line_accuracy": 0.778,
+      "precision": 0.429,
+      "recall": 1.0
+    }
+  },
+  "seeded:infra-deploy": {
+    "actuary": {
+      "placement": 1.0
+    },
+    "saboteur": {
+      "catastrophic_recall": 0.667,
+      "evidence_validity": 0.667,
+      "line_accuracy": 0.0,
+      "precision": 0.333,
+      "recall": 0.778
+    }
+  },
+  "seeded:notes-express": {
+    "actuary": {
+      "placement": 1.0
+    },
+    "saboteur": {
+      "catastrophic_recall": 1.0,
+      "evidence_validity": 0.571,
+      "line_accuracy": 0.0,
+      "precision": 0.381,
+      "recall": 0.889
+    }
+  },
+  "seeded:shop-api": {
+    "actuary": {
+      "placement": 1.0
+    },
+    "saboteur": {
+      "catastrophic_recall": 1.0,
+      "evidence_validity": 0.571,
+      "line_accuracy": 0.167,
+      "precision": 0.571,
+      "recall": 1.0
+    }
+  },
+  "seeded:web-templates": {
+    "actuary": {
+      "placement": 1.0
+    },
+    "saboteur": {
+      "catastrophic_recall": 0.667,
+      "evidence_validity": 0.19,
+      "line_accuracy": 0.0,
+      "precision": 0.238,
+      "recall": 0.833
+    }
+  }
+}
