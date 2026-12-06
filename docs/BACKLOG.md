@@ -679,12 +679,12 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - **Phase 3, view:** an Agent performance page for administrators and security leads (per agent and model over time; warnings; eval scores; outcome rates from B-068 when they exist), and a "how this finding was produced" panel from the trace; shares its shell with B-067's operations page.
 
 **Acceptance criteria:**
-- [ ] ADR-045 accepted
-- [ ] Every stage of a scan writes one trace record with model, prompt digest, duration, tokens, cost, items in and out, repair count and truncation flag (test with a fake model)
-- [ ] Items dropped by merge, cap, dedup or rejection are listed with the reason (test)
-- [ ] A finding's chain shows the actuary's original score, the validator's adjustment and a later human adjustment, in order (test)
-- [ ] Traces and eval records contain no source, prompt, model text or key (test with planted secrets) and follow the retention ADR-045 sets
-- [ ] B-072's four warnings (repair, truncation, a cited line outside the file, a baseline factor) come from the same record (tests as in B-072)
+- [x] ADR-045 accepted — ADR-045 accepted by the engineer 2026-12-06 (answers recorded in the ADR)
+- [x] Every stage of a scan writes one trace record with model, prompt digest, duration, tokens, cost, items in and out, repair count and truncation flag (test with a fake model) — `tests/test_b098_agent_trace.py::test_every_stage_of_a_scan_writes_one_span_with_model_digest_time_tokens_cost_and_counts`
+- [x] Items dropped by merge, cap, dedup or rejection are listed with the reason (test) — `tests/test_b098_agent_trace.py::test_items_dropped_by_merge_cap_and_rejection_are_listed_with_the_reason` (duplicate across batches, over the cap, the linker's rejections)
+- [x] A finding's chain shows the actuary's original score, the validator's adjustment and a later human adjustment, in order (test) — `tests/test_b098_agent_trace.py::test_a_findings_chain_shows_the_actuary_score_the_validator_change_and_a_later_human_adjustment_in_order`
+- [ ] Traces and eval records contain no source, prompt, model text or key (test with planted secrets) and follow the retention ADR-045 sets — `tests/test_b098_agent_trace.py::test_a_scan_with_planted_secrets_leaves_none_in_the_trace_and_a_refused_event_stores_nothing`, `test_the_writer_refuses_text_a_finding_that_is_not_an_id_and_unlisted_kinds_reasons_and_numbers`, `test_traces_follow_trace_retention_days_and_are_deleted_with_their_project` (phase 1 proves the traces and their retention; the criterion is ticked when phase 2 adds the eval records)
+- [x] B-072's four warnings (repair, truncation, a cited line outside the file, a baseline factor) come from the same record (tests as in B-072) — `test_a_reply_that_needs_repair_and_one_that_is_cut_short_each_record_a_warning_on_their_stage`, `test_a_finding_citing_a_line_beyond_the_end_of_its_file_records_a_warning`, `test_a_stage_far_above_its_baseline_in_time_or_tokens_records_a_warning`, `test_a_finding_count_far_from_the_projects_history_records_a_warning` (all in tests/test_b098_agent_trace.py)
 - [ ] Rule scores and judge verdicts persist per scan with model and prompt version and can be compared across versions (test)
 - [ ] The fixture eval runner gives per-agent scores that are identical on two replay runs and change when a fixture's recording changes (test)
 - [ ] The eval suite (ADR-032) passes with B-079's synthetic fixtures included; report in `docs/harness/B-098/` *(moved from B-079)*
@@ -693,6 +693,8 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [ ] The Agent performance view shows per-agent trends and flags a drop, for administrators and security leads only (frontend and policy tests)
 
 **Order (lane R):** phase 1 with B-072, then phase 2, then B-068 (ADR first), then phase 3 with B-067. B-052's live model comparison uses the phase 2 runner and needs the engineer's keys and spend decision.
+
+**Phase 1 built (2026-12-06, with B-072):** `core/trace.py` (the only writer: ids, counts, numbers and two closed lists), `memory/trace_store.py` (tables `trace_spans`, `trace_events`; migration 9), spans written by `core/telemetry.py::agent_span`, decision events from the stage bodies of `workflows/fmea_pipeline.py`, repair and truncation counters in `core/llm.py`, `GET /api/scans/{id}/trace` and `GET /api/workspace/{id}/findings/{finding_id}/chain` (in `POLICY` and `PROJECT_SCOPE`), settings `trace_retention_days` (180) and `trace_baseline_factor` (3.0), the job's `warnings` and a `stage_warning` event on its progress stream, and a notice list on the scan page. Remaining in B-098: phase 2 (persisted rule and judge scores, the fixture eval runner) and phase 3 (the view, `GET /api/agents/performance`).
 
 ---
 
@@ -885,19 +887,21 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
-### B-072 · In-Run Divergence Checks on Each Agent's Output `[ ]` APPROVED 2026-12-02 — P2
+### B-072 · In-Run Divergence Checks on Each Agent's Output `[x]` APPROVED 2026-12-02 — P2 — built 2026-12-06 with B-098 phase 1 (ADR-045)
 
 **Why:** drift is compared once, after a run, on aggregate evaluation scores (`memory/eval_store.py`); `agent_span` records time and tokens per agent (`core/telemetry.py`) but nothing is checked as a stage finishes, and nothing shows a running scan's stages. Whether an agent is diverging (invalid or repaired output, truncated, invented citations, far more or fewer findings than usual) is found only afterwards, if at all. Reliability review with the engineer.
 
 **Scope:** after each stage, cheap checks: output valid against its schema and how much coercion was needed (`core/llm_coercion.py`), response truncated, finding count against the project's history, cited lines exist in the scanned code, tokens and duration against the baseline for that stage and model; results recorded per stage on the job and shown on the scan's progress and in B-067's operations page as warnings, never as failures; thresholds in settings.
 
 **Acceptance criteria:**
-- [ ] A fake model returning invalid JSON that needs repair records a warning on its stage (test)
-- [ ] A truncated response records a warning (test)
-- [ ] A finding citing a line outside the file records a warning (test)
-- [ ] A stage whose duration or tokens exceed the baseline by the set factor records a warning (test)
-- [ ] The warnings appear on the job and in the progress stream; a scan with warnings still completes (test)
+- [x] A fake model returning invalid JSON that needs repair records a warning on its stage (test) — `tests/test_b098_agent_trace.py::test_a_reply_that_needs_repair_and_one_that_is_cut_short_each_record_a_warning_on_their_stage`
+- [x] A truncated response records a warning (test) — `tests/test_b098_agent_trace.py::test_a_reply_that_needs_repair_and_one_that_is_cut_short_each_record_a_warning_on_their_stage`
+- [x] A finding citing a line outside the file records a warning (test) — `tests/test_b098_agent_trace.py::test_a_finding_citing_a_line_beyond_the_end_of_its_file_records_a_warning`
+- [x] A stage whose duration or tokens exceed the baseline by the set factor records a warning (test) — `tests/test_b098_agent_trace.py::test_a_stage_far_above_its_baseline_in_time_or_tokens_records_a_warning` (and `test_a_finding_count_far_from_the_projects_history_records_a_warning`)
+- [x] The warnings appear on the job and in the progress stream; a scan with warnings still completes (test) — `tests/test_b098_agent_trace.py::test_a_job_shows_its_warnings_on_the_job_and_in_the_progress_stream_and_still_completes`
 
+
+**Built (2026-12-06):** the checks run when a stage closes, from the same trace record as B-098 phase 1 (`core/trace.py::_warn_about`, `check_citations`), as events of kind `warning`; thresholds in settings (`trace_baseline_factor`); on the job (`GET /api/scans/{id}` `warnings`), as `stage_warning` events on the progress stream, and on the scan page. B-067's operations page will show them when it is built.
 ---
 
 ### B-073 · Model-Call Record and Replay for Development and Tests `[ ]` APPROVED 2026-12-04 — P1, *ADR first; [ADR-036](decisions/ADR-036-model-call-record-and-replay.md) Accepted 2026-12-04, ready to build*

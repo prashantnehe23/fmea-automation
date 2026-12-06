@@ -74,7 +74,10 @@ def resumable(stage: str, key: str, compute, type_):
     raw = store.get_checkpoint(job_id, stage, key)
     if raw is not None:
         try:
-            return adapter.validate_json(raw)
+            output = adapter.validate_json(raw)
+            from core import trace
+            trace.checkpoint_hit()                               # B-098: this unit's time and tokens belong to an earlier attempt
+            return output
         except ValueError:                       # stored by a release whose models differed: compute it again
             pass
     output = compute()

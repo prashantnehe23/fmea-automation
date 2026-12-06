@@ -8,6 +8,8 @@ POST /api/scans/{id}/cancel  — ask a job to stop; no further model call starts
 POST /api/scans/{id}/resume  — run a failed or cancelled job again from the stages it finished (B-071, ADR-043)
 POST /api/scans/{id}/continue — carry on a scan the spend ceiling stopped, within what is left of the ceiling (B-097, ADR-044)
 GET  /api/projects/{id}/usage — today's spend against the day ceiling, and the running scan against the scan ceiling (B-097)
+GET  /api/scans/{id}/trace    — the agent decision trace of a scan: one span per stage and the events (B-098, ADR-045)
+GET  /api/workspace/{id}/findings/{finding_id}/chain — what the scans and people did to one finding, in order (B-098)
 """
 
 from fastapi import APIRouter, HTTPException, Request
@@ -19,6 +21,7 @@ import memory.db as db
 from core import budget, chain_linker, scan_jobs
 from memory import scan_jobs as job_store
 from memory import spend_log
+from memory import trace_store
 
 router = APIRouter(tags=["jobs"])
 
@@ -109,3 +112,15 @@ def project_usage(project_id: int):
             "day": {"spent_usd": spent, "ceiling_usd": day_ceiling, "percent": round(spent / day_ceiling * 100, 1)},
             "running": None if running is None else {"job_id": running["id"], "stage": running["stage"], "spent_usd": running["cost_usd"],
                                                      "ceiling_usd": scan_ceiling, "percent": round(running["cost_usd"] / scan_ceiling * 100, 1)}}
+
+
+@router.get("/api/scans/{scan_id}/trace")
+def scan_trace(scan_id: int, request: Request):
+    _visible_job(request, scan_id)
+    spans, events = trace_store.spans_for_job(scan_id), trace_store.events_for_job(scan_id)
+    return {"scan_id": scan_id, "spans": spans, "events": events, "warnings": [e for e in events if e["kind"] == "warning"]}
+
+
+@router.get("/api/workspace/{workspace_id}/findings/{finding_id}/chain")
+def finding_chain(workspace_id: int, finding_id: str):
+    return {"workspace_id": workspace_id, "finding_id": finding_id, "chain": trace_store.chain(workspace_id, finding_id)}
