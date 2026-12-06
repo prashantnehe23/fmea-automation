@@ -5,3 +5,6 @@
 - **Also (B-079):** the `linker` stage gets a progress label and a place in the stage lists.
 - **Known gap (needs an API decision, raised with the anchor):** after a reload the UI can find only the project's RUNNING scan (usage route). A queued, failed or cancelled job cannot be listed, so Resume after a reload and a queued scan after a reload wait for the decision.
 - **Rollback:** revert the commit.
+
+## Update 2026-12-06: the API gap is closed
+The engineer approved one read route, `GET /api/projects/{id}/scans/active` (`core/scan_jobs.active_for_project`, `memory/scan_jobs.project_jobs`): the project's queued and running jobs (at most 10) and its latest job when that failed or was cancelled, as id, state and stage, plus `resumable`. POLICY `read`, PROJECT_SCOPE `project_id`. On mount the page calls it (instead of the usage route) and re-attaches to a running or queued scan, or offers Resume for a stopped one. Pull-request checks and other projects' jobs are left out.

@@ -710,17 +710,21 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [ ] A member or viewer sees no controls (test)
 - [ ] A refused change shows the API's plain message (test)
 
-### B-095 · Scan Queue, Running Scans and Cancel in the UI `[ ]` APPROVED 2026-12-05 — P2 (after both lanes) — *follow-up from B-060*
+### B-095 · Scan Queue, Running Scans and Cancel in the UI `[x]` DONE 2026-12-06 — P2 (after both lanes) — *follow-up from B-060*
 
 **Why:** B-060 made scans durable jobs that can be queued, listed and cancelled through the API (`/api/scans/{id}`, cancel), but the UI shows none of it: a queued scan looks stuck and a person cannot cancel one.
 
 **Scope:** the UI shows queued and running scans with their stage, lets a permitted person cancel one, and reattaches to a running scan after the page is reloaded. Uses the B-060 job API only; no backend change.
 
+**Decided 2026-12-06 (engineer):** one read route is added, `GET /api/projects/{id}/scans/active`, because after a reload nothing could find a project's queued, failed or cancelled jobs. It returns the project's queued and running jobs and its latest job when that one failed or was cancelled, as id, state and stage only, plus `resumable` for a failed or cancelled one. Permission `read`, scope `project_id` (a non-member gets 404, a CI token 403). Not an architecture or technology change, so no ADR.
+
 **Acceptance criteria:**
 - [x] A queued scan shows as queued, and a running scan shows its current stage (test) *(2026-12-06: `frontend/src/__tests__/ScanJobs.test.jsx`; a queued scan started in this page; after a reload only a running scan is found)*
 - [x] Cancelling from the UI calls the cancel route and the scan shows as cancelled (test) *(ScanJobs.test.jsx)*
-- [ ] Reloading the page during a scan reattaches to its progress and shows the result when it finishes (test) *(partly built 2026-12-06: a RUNNING scan is re-attached after a reload, tested; a queued, failed or cancelled job cannot be found after a reload without an API change, waiting for the engineer's decision; Resume for a stopped scan works within the page session)*
+- [x] Reloading the page during a scan reattaches to its progress and shows the result when it finishes (test) *(2026-12-06: running and queued scans are re-attached, a failed or cancelled latest scan is offered for Resume; `frontend/src/__tests__/ScanJobs.test.jsx`, 'Reloading the page during a scan')*
 - [x] A full queue shows the plain "queue is full" message (test) *(ScanJobs.test.jsx, page and API layer)*
+- [x] `GET /api/projects/{id}/scans/active` returns a member only id, state and stage (plus `resumable` for a failed or cancelled job), lists the project's queued and running jobs and its latest job if it failed or was cancelled, and is in POLICY and PROJECT_SCOPE (test) *(`tests/test_b095_active_scans.py`)*
+- [x] A non-member gets 404, an unauthenticated request 401 and a CI token 403 on it (test) *(same file)*
 
 ### B-094 · Show Partial (Budget-Stopped) Scans in the UI `[x]` APPROVED 2026-12-05 — P1 (lane R, right after B-060) — built 2026-12-05
 
