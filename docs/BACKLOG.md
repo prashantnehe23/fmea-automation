@@ -2105,21 +2105,21 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 - [x] Degree cap: a ubiquitous component (auth middleware fixture) does not dominate the graph (test) — `::test_an_auth_middleware_called_by_sixty_handlers_keeps_the_cap_and_nothing_else_loses_an_edge`
 - [x] Report in `docs/harness/B-088/`
 
-### B-079 · Exploit-chain composition across findings (linker) + real-repo eval fixtures `[ ]` PROPOSED — P1, ADR first (ADR-037, revised 2026-12-05; depends on B-087)
+### B-079 · Exploit-chain composition across findings (linker) + real-repo eval fixtures `[ ]` APPROVED 2026-12-05 — P1 (ADR-037 accepted 2026-12-05; depends on B-087, done)
 
 **Why:** findings are scored and registered independently (ADR-015/019/020), so per-finding RPN cannot express chains. The reference-fixture scan showed two failure modes composing into a higher-impact chain (a CI release-path compromise laundered into a signed, transparency-logged release) and one root cause reported twice under different framings. The general lesson: findings need structured preconditions/effects, and composition needs eval fixtures from real code.
 
 **Scope:** per ADR-037 (revised): linker agent emitting only ontology-validated triples (ADR-040), with confidence + per-edge file:line evidence on every edge, degree caps, path cap 4, path_verifier rejecting unevidenced edges, chain scoring, cut-point ranking into the remediator, Turtle export of chains; eval fixtures: at least three public repos at commits with published advisories (aligns with B-046); add Go to the tree-sitter index (extends ADR-025).
 
 **Acceptance criteria:**
-- [ ] ADR-037 (revised) and ADR-040 accepted before implementation
+- [x] ADR-037 (revised) and ADR-040 accepted before implementation (engineer, 2026-12-05; ADR-037 decision 6 changed: synthetic fixtures now, real repositories with the B-046 baselines later)
 - [ ] Every edge/chain is a validated triple with confidence and file:line evidence stored (test)
 - [ ] LLM output violating the schema is rejected and retried, never stored (negative test)
 - [ ] Turtle export of chains is byte-stable across identical rescans (test)
-- [ ] Each fixture repo reproduces its advisory-labelled findings with correct file:line evidence (tests)
-- [ ] Linker composes at least one multi-finding chain per fixture and rejects a planted impossible edge (negative control)
+- [ ] Each **synthetic** fixture repo reproduces its labelled findings with correct file:line evidence (tests); the advisory-labelled public repositories are evaluated later with the B-046 baselines
+- [ ] Linker composes at least one multi-finding chain per synthetic fixture, rejects a planted impossible edge (negative control), and reproduces the retagged-action chain (positive control)
 - [ ] Chain scoring and cut-point ranking per ADR-037; remediator orders fixes by chain weight; before/after in in-memory rescan
-- [ ] Eval suite (ADR-032) passes with the fixtures included; report in `docs/harness/B-079/`
+- [ ] Eval suite (ADR-032) passes with the synthetic fixtures included; report in `docs/harness/B-079/`
 
 ### B-080 · Crypto inventory and PQC readiness scan phase (crypto_scanner) `[ ]` APPROVED 2026-12-05 — P1, *ADR-038 Accepted 2026-12-05, two phases; lane N items N1 and N3*
 
