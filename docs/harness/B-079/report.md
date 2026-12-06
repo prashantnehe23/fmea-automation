@@ -22,3 +22,13 @@ Full suite 1413 passed (8 new; all 8 failed before). pip-audit on requirements.t
 
 ## Rider (tagged B-080): tests never reach the network
 `tests/conftest.py` autouse fixture `_no_outbound_urlopen` refuses `urllib.request.urlopen` to any host but loopback unless a test patches it. Check: with the guard raising a non-catchable `BaseException`, the full suite (1413) passes except its own three guard tests, so no test makes an outbound call (two did: the OSV network-closed test now simulates the closed network at `urlopen`, and the register-severity scan test turns the lookup off since scoring is its subject). Tests: `tests/test_b080_no_network.py`.
+
+## Phase (c1): the pure linker module
+| Criterion | Evidence |
+|---|---|
+| Edges/chains are validated triples with confidence and file:line evidence | `test_every_edge_and_chain_is_a_validated_triple_with_confidence_and_evidence`, `test_edges_carry_file_line_evidence_that_exists_and_a_confidence` |
+| Schema-violating answer rejected, retried, never stored | `test_a_schema_violating_answer_is_retried_once_then_dropped_and_never_stored` (6 shapes), `test_a_valid_second_answer_is_used` |
+| Each synthetic fixture composes its chain; planted impossible edge rejected; retagged-action reproduced | `test_each_fixture_composes_its_labelled_chain_with_scores` (3), `test_the_planted_impossible_edge_is_rejected_and_counted` (3), `test_the_retagged_action_chain_is_reproduced_end_to_end`, `test_a_cycle_closing_edge_is_rejected` |
+| Caps (degree 25, path 4), scoring, cut point | `test_node_degree_is_capped_at_25`, `test_a_chain_is_never_longer_than_four_findings_and_the_cut_is_counted`, `test_chain_occurrence_is_the_product_rounded_and_never_below_one`, `test_the_cut_point_is_the_finding_on_most_chains` |
+| Determinism; findings framed as data | `test_the_triples_are_sorted_and_identical_across_runs`, `test_the_prompt_frames_findings_as_data_and_asks_for_the_vocabulary_only`, `test_instructions_inside_a_finding_title_stay_inside_the_data_block` |
+Negative controls (module broken on purpose, tests failed): evidence check removed 11 failed, cycle check removed 3, min instead of product 4, no retry 7. Cost in the fixtures: one model call per chunk (1 per fixture), 2 when the first answer is invalid. Occurrence by the product shrinks long chains (four findings with occurrence 8, 8, 7, 9 give 4). Unverified: the stage in the pipeline, spend ceiling and cancel (c2), Turtle export, diagram and remediator (d).
