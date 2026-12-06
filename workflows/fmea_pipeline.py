@@ -13,7 +13,7 @@ from agents.scenario_linkage import run_scenario_linkage
 from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
-from core import budget, crypto_scan, crypto_stage, partial_result
+from core import budget, crypto_scan, crypto_stage, parallel, partial_result
 from core.job_context import ScanCommitError
 from core.partial_result import ScanProgress
 from core.line_numbers import number_lines
@@ -219,7 +219,7 @@ def _run_fmea(
 
     progress.enter("surveyor")
     with agent_span("surveyor"):
-        contexts = [run_surveyor(pc, business_context=biz_ctx) for pc in prompt_codes]
+        contexts = parallel.ordered_map(lambda pc: run_surveyor(pc, business_context=biz_ctx), prompt_codes)    # B-074
     context = merge_contexts(contexts) if multi else contexts[0]
     progress.record(context=context)
 
@@ -229,17 +229,14 @@ def _run_fmea(
     else:
         progress.enter("saboteur")
         with agent_span("saboteur"):
-            per_batch = [
-                run_saboteur(
-                    pc, contexts[i],
-                    max_scenarios=cap,
-                    learning_context=learning_ctx,
-                    locked_names=locked_names if locked_names else None,
-                    previous_names=previous_names(locked) or None,
-                    **({"part": (i + 1, len(parts))} if multi else {}),
-                )
-                for i, pc in enumerate(prompt_codes)
-            ]
+            per_batch = parallel.ordered_map(lambda i: run_saboteur(          # B-074: batches together, results in batch order
+                prompt_codes[i], contexts[i],
+                max_scenarios=cap,
+                learning_context=learning_ctx,
+                locked_names=locked_names if locked_names else None,
+                previous_names=previous_names(locked) or None,
+                **({"part": (i + 1, len(parts))} if multi else {}),
+            ), list(range(len(prompt_codes))))
     failures, origin = merge_failures(per_batch) if multi else (per_batch[0], [0] * len(per_batch[0]))
     if cap is not None:
         # Locked findings are never cut by the cap, wherever they sit; new findings fill the rest
@@ -269,13 +266,12 @@ def _run_fmea(
     progress.enter("controls")
     with agent_span("controls"):
         reports, controls = [], [None] * len(failures)
-        for i, pc in enumerate(prompt_codes):
-            idx = [k for k, o in enumerate(origin) if o == i]
-            if not idx:
-                continue
-            group_reports, group_controls = _assess([failures[k] for k in idx], pc)
+        groups = [[k for k, o in enumerate(origin) if o == i] for i in range(len(prompt_codes))]
+        todo = [i for i, idx in enumerate(groups) if idx]
+        assessed = parallel.ordered_map(lambda i: _assess([failures[k] for k in groups[i]], prompt_codes[i]), todo)   # B-074
+        for i, (group_reports, group_controls) in zip(todo, assessed):
             reports += group_reports
-            for k, assessment in zip(idx, group_controls):
+            for k, assessment in zip(groups[i], group_controls):
                 controls[k] = assessment
         scenario_linkage = reports[0] if len(reports) == 1 else merge_linkage(reports)
 
