@@ -97,6 +97,11 @@ export class EstimateRequired extends Error {
 
 async function _failed(res) {
   const text = await res.text();
+  if (res.status === 429) {                                   // B-095: a full queue or a daily limit has a plain message of its own
+    let detail = '';
+    try { detail = JSON.parse(text).detail; } catch { /* not JSON */ }
+    if (typeof detail === 'string' && detail) throw new Error(detail);
+  }
   if (res.status === 409) {
     try {
       const detail = JSON.parse(text).detail;
@@ -184,6 +189,34 @@ export async function getUsage(projectId) {
 export async function continueScan(scanId) {
   const res = await apiFetch(`${BASE}/api/scans/${scanId}/continue`, { method: 'POST' });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Could not continue the scan (HTTP ${res.status}).`);
+  return res.json();
+}
+
+/** B-095: a project's queued and running scans, and its latest one if that failed or was cancelled: [{id, state, stage, resumable?}]. */
+export async function getActiveScans(projectId) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/scans/active`);
+  return _json(res, `Could not read the project's scans (HTTP ${res.status}).`);
+}
+
+/** B-095: the job's state, stage and whether it can be resumed (GET /api/scans/{id}, without its result). */
+export async function getScanJob(scanId) {
+  const res = await apiFetch(`${BASE}/api/scans/${scanId}`);
+  if (!res.ok) throw new Error(`Could not read the scan (HTTP ${res.status}).`);
+  const { result, ...job } = await res.json();
+  return job;
+}
+
+/** B-095: ask a queued or running scan to stop (POST /api/scans/{id}/cancel). The refusal's plain message is thrown. */
+export async function cancelScan(scanId) {
+  const res = await apiFetch(`${BASE}/api/scans/${scanId}/cancel`, { method: 'POST' });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Could not cancel the scan (HTTP ${res.status}).`);
+  return res.json();
+}
+
+/** B-095: run a failed or cancelled scan again from its finished stages (POST /api/scans/{id}/resume); watch it with watchScan. */
+export async function resumeScan(scanId) {
+  const res = await apiFetch(`${BASE}/api/scans/${scanId}/resume`, { method: 'POST' });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Could not resume the scan (HTTP ${res.status}).`);
   return res.json();
 }
 
@@ -636,6 +669,34 @@ export async function updateProject(projectId, patch) {
   return res.json();
 }
 
+/** B-096: the project's members with their project roles: [{user_id, username, display_name, role, ...}]. */
+export async function listMembers(projectId) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/members`);
+  return _json(res, `Could not read the project's members (HTTP ${res.status}).`);
+}
+
+/** B-096: add a user to the project or change their role (owners and administrators). The refusal's plain message is thrown. */
+export async function putMember(projectId, userId, role) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/members/${userId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role }),
+  });
+  return _json(res, `Could not change the member (HTTP ${res.status}).`);
+}
+
+/** B-096: remove a user from the project (owners and administrators). */
+export async function deleteMember(projectId, userId) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/members/${userId}`, { method: 'DELETE' });
+  return _json(res, `Could not remove the member (HTTP ${res.status}).`);
+}
+
+/** B-096: users whose username starts with q (at least 2 characters): [{id, username, display_name}], for an owner or administrator. */
+export async function searchMemberCandidates(projectId, q) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/member-candidates?q=${encodeURIComponent(q)}`);
+  return _json(res, `Could not search for users (HTTP ${res.status}).`);
+}
+
 /** DELETE /api/projects/{id} — delete project. */
 export async function deleteProject(projectId) {
   const res = await apiFetch(`${BASE}/api/projects/${projectId}`, { method: 'DELETE' });
@@ -796,6 +857,7 @@ export const STAGE_LABELS = {
   root_cause:  'Root-cause analyst — finding where fixes belong',
   sre:         'SRE agent — building remediation plans',
   validator:   'Validator — peer-reviewing scores',
+  linker:      'Linker — composing exploit chains',
   registry:    'Registry — locking scenarios',
   eval:        'Evaluator — checking pipeline quality',
   complete:    'Scan complete',

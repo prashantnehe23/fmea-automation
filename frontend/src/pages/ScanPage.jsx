@@ -15,27 +15,29 @@
  * is kept.
  */
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import ScopeHeader from '../components/ScopeHeader';
 import PartialNotice, { isPartial } from '../components/PartialNotice';
 import ChainDiagram from '../components/ChainDiagram';
+import ScanJobStrip from '../components/ScanJobStrip';
+import MembersPanel from '../components/MembersPanel';
 import KeyStatus from '../components/KeyStatus';
 import FindingChanges from '../components/FindingChanges';
 import KpiRow from '../components/KpiRow';
 import { SCOPE_LABEL, ALL_RISKS } from '../data';
 import { filterRisks, getSelectionLabel, aggregateBy } from '../helpers';
-import { streamGithubScan, streamScan, STAGE_LABELS, deleteWorkspaceScenarios, previewGithubRepo, continueScan, watchScan, EstimateRequired } from '../api';
+import { streamGithubScan, streamScan, STAGE_LABELS, deleteWorkspaceScenarios, previewGithubRepo, continueScan, watchScan, getScanJob, cancelScan, resumeScan, getActiveScans, EstimateRequired } from '../api';
 import { BudgetWarning, EstimateConfirm, StageWarnings } from '../components/SpendNotices';
 
 // ── Stage order constants ─────────────────────────────────────────────────────
 
 const GITHUB_STAGES = [
   'repo_scan', 'repo_tree', 'readme', 'fetch_files', 'files_ready',
-  'surveyor', 'saboteur', 'controls', 'actuary', 'sre', 'validator', 'registry', 'eval',
+  'surveyor', 'saboteur', 'controls', 'actuary', 'sre', 'validator', 'linker', 'registry', 'eval',
 ];
 
 const CODE_STAGES = [
-  'surveyor', 'saboteur', 'controls', 'actuary', 'sre', 'validator', 'registry', 'eval',
+  'surveyor', 'saboteur', 'controls', 'actuary', 'sre', 'validator', 'linker', 'registry', 'eval',
 ];
 
 // ── File browser constants ────────────────────────────────────────────────────
@@ -392,6 +394,7 @@ export default function ScanPage({
   settingsOpen,
   onOpenSettings,
   canDecideFindings,
+  currentUser,
 }) {
   const [scanning,      setScan]         = useState(false);
   const [stages,        setStages]       = useState([]);
@@ -486,6 +489,7 @@ export default function ScanPage({
   const runGithubScanNow = async (repoUrl, forceRerun = false, files = null, confirmed = null) => {
     setPendingEstimate(null);
     setConfirmation(null);
+    setJob(null);
     setBudgetWarning(null);
     setStageWarnings([]);
     setScan(true);
@@ -503,6 +507,7 @@ export default function ScanPage({
 
     try {
       for await (const event of streamGithubScan(repoUrl, ws, null, forceRerun, files, files ? 1 : undefined, deepScan ? 'paths' : 'scenarios', confirmed)) {
+        noteJob(event);
         if (event.stage === 'complete') {
           setStages(prev => prev.map(s => ({ ...s, status: 'done' })));
           setResult(event.result);
@@ -542,6 +547,7 @@ export default function ScanPage({
   const runCodeScan = async (confirmed = null) => {
     if (!pasteCode.trim()) return;
     setConfirmation(null);
+    setJob(null);
     setBudgetWarning(null);
     setStageWarnings([]);
     setScan(true);
@@ -559,6 +565,7 @@ export default function ScanPage({
 
     try {
       for await (const event of streamScan(pasteCode, ws, null, false, deepScan ? 'paths' : 'scenarios', confirmed)) {
+        noteJob(event);
         if (event.stage === 'complete') {
           setStages(prev => prev.map(s => ({ ...s, status: 'done' })));
           setResult(event.result);
@@ -593,17 +600,33 @@ export default function ScanPage({
     }
   };
 
-  // B-097: carry on a scan the spend limit stopped, on the same job; what it already finished is not paid for again
-  const continueStopped = async () => {
-    setScan(true);
-    setScanError('');
-    setBudgetWarning(null);
-    setStageWarnings([]);
-    const order = stageOrder;
-    setStages(order.map(s => ({ stage: s })));
+  // B-095: where the current scan job stands, for the strip with Cancel and Resume
+  const [job, setJob] = useState(null);                             // { id, phase: queued | running | cancelling | cancelled | failed, stage, resumable, message }
+  const [jobBusy, setJobBusy] = useState(false);
+  const jobIdRef = useRef(null);
+  const noteJob = (event) => {
+    if (event.job_id != null) {
+      jobIdRef.current = event.job_id;
+      setJobId(event.job_id);
+      setJob({ id: event.job_id, phase: 'queued' });
+    } else if (event.status === 'running') {
+      setJob(j => ({ ...(j ?? { id: jobIdRef.current }), phase: j?.phase === 'cancelling' ? 'cancelling' : 'running', stage: event.stage }));
+    } else if (event.stage === 'complete') {
+      setJob(null);
+    } else if (event.stage === 'error') {
+      const phase = event.code === 'cancelled' ? 'cancelled' : 'failed';
+      setJob({ id: jobIdRef.current, phase });
+      if (jobIdRef.current != null) {                               // whether it can be resumed is the server's to say
+        getScanJob(jobIdRef.current).then(v => setJob(j => j && { ...j, resumable: Boolean(v.resumable) })).catch(() => {});
+      }
+    }
+  };
+
+  // Follow a job that is already running (a continued, resumed or re-attached one) to its end
+  const followJob = async (id, order) => {
     try {
-      await continueScan(jobId);
-      for await (const event of watchScan(jobId)) {
+      for await (const event of watchScan(id)) {
+        noteJob(event);
         if (event.stage === 'complete') {
           setStages(prev => prev.map(s => ({ ...s, status: 'done' })));
           setResult(event.result);
@@ -631,6 +654,82 @@ export default function ScanPage({
       setScan(false);
     }
   };
+
+  const startFollowing = (order) => {
+    setScan(true);
+    setScanError('');
+    setBudgetWarning(null);
+    setStageWarnings([]);
+    setStages(order.map(s => ({ stage: s })));
+  };
+
+  // B-097: carry on a scan the spend limit stopped, on the same job; what it already finished is not paid for again
+  const continueStopped = async () => {
+    const order = stageOrder;
+    startFollowing(order);
+    try {
+      await continueScan(jobId);
+    } catch (err) {
+      setScanError(err.message ?? String(err));
+      setScan(false);
+      return;
+    }
+    await followJob(jobId, order);
+  };
+
+  // B-095: cancel the queued or running scan; the stream then ends with the "cancelled" error
+  const cancelRunning = async () => {
+    setJobBusy(true);
+    const before = job;
+    setJob(j => j && { ...j, phase: 'cancelling' });
+    try {
+      await cancelScan(job.id);
+    } catch (err) {
+      setJob({ ...before, message: err.message ?? String(err) });
+    } finally {
+      setJobBusy(false);
+    }
+  };
+
+  // B-095: run a failed or cancelled scan again from the stages it finished
+  const resumeStopped = async () => {
+    const order = stageOrder;
+    setJobBusy(true);
+    try {
+      await resumeScan(job.id);
+    } catch (err) {
+      setJob(j => j && { ...j, message: err.message ?? String(err) });
+      setJobBusy(false);
+      return;
+    }
+    setJobBusy(false);
+    startFollowing(order);
+    setJob(j => ({ id: j.id, phase: 'queued' }));
+    await followJob(job.id, order);
+  };
+
+  // B-095: after a reload, the project's running or queued scan is picked up again, and a scan that failed or was cancelled is offered for resume
+  useEffect(() => {
+    if (!project?.id || scanning) return undefined;
+    let live = true;
+    getActiveScans(project.id).then(jobs => {
+      if (!live || !Array.isArray(jobs)) return;
+      const active = jobs.find(j => j.state === 'running') ?? jobs.find(j => j.state === 'queued');
+      const stopped = jobs.find(j => j.state === 'failed' || j.state === 'cancelled');
+      const found = active ?? stopped;
+      if (!found) return;
+      jobIdRef.current = found.id;
+      setJobId(found.id);
+      setJob({ id: found.id, phase: found.state, stage: found.stage || undefined, resumable: found.resumable });
+      if (active) {
+        startFollowing(GITHUB_STAGES);
+        setStageOrder(GITHUB_STAGES);
+        followJob(active.id, GITHUB_STAGES);
+      }
+    }).catch(() => {});
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project?.id]);
 
   // ── Unlock registry then force-rescan ──────────────────────────────────────
   const runUnlockAndRescan = async () => {
@@ -919,6 +1018,7 @@ export default function ScanPage({
         )}
 
         {/* ── Scanning: progress panel ─────────────────────────────── */}
+        <ScanJobStrip job={job} onCancel={cancelRunning} onResume={resumeStopped} busy={jobBusy} />
         {scanning && stages.length > 0 && (
           <ProgressPanel stages={stages} stageOrder={stageOrder} error={scanError} />
         )}
@@ -950,6 +1050,9 @@ export default function ScanPage({
             )}
           </div>
         )}
+
+        {/* ── Who belongs to the project (B-096) ──────────────────── */}
+        {project?.id && currentUser && <MembersPanel projectId={project.id} currentUser={currentUser} />}
       </div>
 
       {/* ── File selection panel (right rail) ─────────────────────────────── */}

@@ -275,6 +275,17 @@ def view(job_id: int) -> dict | None:
         "resumable": _resume_point(job) is not None, "continuable": _resume_point(job, True) is not None, "result": job["result"]}
 
 
+def active_for_project(workspace_id: int) -> list[dict]:
+    """What the UI needs to find a project's jobs after a reload (B-095): its queued and running jobs, and its newest job when that one
+    failed or was cancelled (with whether it can be resumed). Only id, state and stage."""
+    live, newest = store.project_jobs(workspace_id)
+    rows = [{"id": j["id"], "state": j["state"], "stage": j["stage"] or ""} for j in live]
+    if newest and newest["state"] in ("failed", "cancelled"):
+        rows.append({"id": newest["id"], "state": newest["state"], "stage": newest["stage"] or "",
+                     "resumable": _resume_point(store.get(newest["id"], with_result=False)) is not None})
+    return rows
+
+
 def stream_events(job_id: int):
     """Yield (payload, event name) pairs: what the job has announced so far, then whatever it announces, until it ends.
     A job no longer in memory (finished earlier, or before a restart) answers from its stored row."""

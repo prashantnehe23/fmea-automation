@@ -67,6 +67,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/scans/{scan_id}/continue"): "scan",
     ("POST", "/api/scan/estimate"): "scan",
     ("GET", "/api/projects/{project_id}/usage"): "read",
+    ("GET", "/api/projects/{project_id}/scans/active"): "read",
     ("POST", "/api/github/scan"): "scan",
     ("POST", "/api/github/preview"): "scan",
     ("POST", "/api/remediate"): "scan",
@@ -107,6 +108,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/import/sarif"): "scan",
     ("GET", "/api/projects/{project_id}/sarif"): "read",
     ("GET", "/api/projects/{project_id}/members"): "read",
+    ("GET", "/api/projects/{project_id}/member-candidates"): "read",        # B-096: the handler requires a project owner (or administrator)
     ("PUT", "/api/projects/{project_id}/members/{user_id}"): "read",        # B-064: the handler requires a project owner (or administrator)
     ("DELETE", "/api/projects/{project_id}/members/{user_id}"): "read",
     ("POST", "/api/pr-check"): "pr_check",
@@ -175,6 +177,7 @@ PROJECT_SCOPE: dict[tuple[str, str], str] = {
     ("POST", "/api/scans/{scan_id}/continue"): "scan_id",
     ("POST", "/api/scan/estimate"): "body:workspace",
     ("GET", "/api/projects/{project_id}/usage"): "project_id",
+    ("GET", "/api/projects/{project_id}/scans/active"): "project_id",
     ("POST", "/api/github/scan"): "body:workspace",
     ("POST", "/api/github/preview"): "org",
     ("POST", "/api/remediate"): "body:scan_id",
@@ -210,6 +213,7 @@ PROJECT_SCOPE: dict[tuple[str, str], str] = {
     ("POST", "/api/import/sarif"): "workspace_id",
     ("GET", "/api/projects/{project_id}/sarif"): "project_id",
     ("GET", "/api/projects/{project_id}/members"): "project_id",
+    ("GET", "/api/projects/{project_id}/member-candidates"): "project_id",
     ("PUT", "/api/projects/{project_id}/members/{user_id}"): "project_id",
     ("DELETE", "/api/projects/{project_id}/members/{user_id}"): "project_id",
     ("POST", "/api/pr-check"): "body:repo",
