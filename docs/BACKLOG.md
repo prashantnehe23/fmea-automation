@@ -98,7 +98,9 @@ Two delivery threads run at once, one item at a time per lane: reliability (lane
 | R5 | B-062 | Versioned migrations, backup, restore, upgrade runbook | no | B-058 | S-M |
 | R6 | B-064 | Project membership and project-scoped access | ADR-027 amendment | B-060 | M |
 | R7 | B-074 | Parallel batches within each scan stage (after B-080 phase 1 has added its stage, to avoid clashing pipeline edits) | no | B-070 | M |
-| R8 | B-071, then B-075 | Stage checkpoints and resume; pull-request fast path | B-071 yes | B-060, B-074 | M + M |
+| R8 | B-071 | Stage checkpoints and resume | yes | B-060, B-074 | M |
+| R9 | B-097 — *added 2026-12-06, engineer-approved P1* | Spend limits by key owner, warnings, pre-scan prediction, continue budget-stopped scans | **yes** (ADR-044) | B-063, B-071 | M-L |
+| R10 | B-075 | Pull-request fast path (moved after B-097, 2026-12-06) | no | B-060, B-074 | M |
 
 B-068's triage-acceptance metric (P1 for pilots) goes in after R5 once a pilot date is set.
 
@@ -638,6 +640,26 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [x] Chat decision titles reach prompts only inside an untrusted-data block (test) — 93a: `tests/test_b093a_context_and_titles.py::test_chat_decision_titles_reach_the_prompt_only_inside_a_data_block_and_the_decisions_stay_outside`, `::test_a_title_cannot_close_its_block_or_fake_a_decision`
 - [x] A secret pasted into business context is redacted before any prompt (test) — 93a: `::test_a_secret_in_business_context_is_redacted_and_ordinary_prose_is_kept`, `::test_no_prompt_built_from_the_context_carries_the_secret`, `::test_the_workspace_api_never_stores_or_returns_the_secret`
 - [x] Threat model G-2, G-5 and G-6 closed; report in `docs/harness/B-093/` (`report-93a.md`, `report-93b.md`)
+
+### B-097 · Spend Limits by Key Owner, Warnings and Continuing Budget-Stopped Scans `[ ]` APPROVED 2026-12-06 — P1 (lane R, after B-071), *ADR first (ADR-044)*
+
+**Why:** B-063 stops a scan at its spend ceiling and B-094 shows that it stopped, but the person gets no warning as spend approaches the ceiling, no estimate before starting, and no way to finish a stopped scan. Who may change a ceiling should depend on who pays for the model: the platform's key or the customer's own (BYOK / enterprise).
+
+**Scope (engineer, 2026-12-06):**
+- Platform key (the model is provided by us): hard default ceilings that users cannot raise; a cost prediction shown before a scan starts, so the developer decides whether to proceed.
+- BYOK and enterprise: per-scan and daily ceilings are set in settings (by an administrator).
+- For both: notifications at 70%, 80% and 90% of the ceiling while a scan runs, and a usage meter in the UI showing limits approaching (in the manner of Claude's usage display).
+- A budget-stopped scan can be continued on the same job id using B-071 checkpoints, so finished work is not paid for twice: BYOK/enterprise after raising the ceiling; platform-key users only within the hard limit.
+
+**Acceptance criteria:**
+- [ ] ADR-044 accepted (key-owner modes, who sets ceilings, prediction method, warning thresholds, continuation rules)
+- [ ] With the platform key, a user cannot raise a ceiling above the hard default (test)
+- [ ] A cost prediction is shown before a scan starts, and the scan starts only after the person confirms (test)
+- [ ] With BYOK or enterprise, an administrator sets the per-scan and daily ceilings in settings and they apply (test)
+- [ ] Notifications are emitted once each at 70%, 80% and 90% of the ceiling during a scan (test)
+- [ ] The UI shows a usage meter with the limit approaching (test)
+- [ ] A budget-stopped scan continues after the ceiling is raised (BYOK/enterprise), without repeating finished units, and gives the findings of an uninterrupted run (test)
+- [ ] A platform-key user cannot continue past the hard limit (test)
 
 ### B-096 · Project Membership Screen `[ ]` APPROVED 2026-12-05 — P2 (after both lanes) — *follow-up from B-064*
 
