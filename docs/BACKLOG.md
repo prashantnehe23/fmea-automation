@@ -120,12 +120,13 @@ B-068's triage-acceptance metric (P1 for pilots) goes in after R5 once a pilot d
 | N2d | B-091 — *added 2026-12-05, engineer-approved P1* | Scanned code in prompts inside an untrusted-data block (G-1); before the first real B-073 recording and the B-059 proof run | no | none | M |
 | N3 | B-080 phase 2 | Model context pass, OSV/GHSA enrichers, quantum-exposure factor, agility policy, test stubs, CBOM per release | ADR-038 Accepted | B-063, B-073 | M |
 | N4 | B-088 | Identity layer | ADR-040 Accepted | B-087 | L |
-| N5 | B-079 | Exploit-chain composition | ADR-037 Draft | B-088; B-046 fixtures (see below) | L |
+| N5 | B-079 | Exploit-chain composition (fix order: greedy marginal risk removed, engineer 2026-12-06) | ADR-037 Accepted | B-088 | L |
+| N6 | B-095, then B-096 — *engineer 2026-12-06* | Scan queue, cancel, resume and continue in the UI; project membership screen | no | B-060, B-064, B-071, B-097 | S + S |
 | — | B-046 | Public benchmark on real code. *Deferred 2026-12-05 (engineer):* the baselines run once the agent-pipeline changes are done, by the engineer in the same keyed, budgeted session as B-059; nothing about the benchmark (manifest, labels, results) is committed for now | no | B-063 | M |
 
 **Engineer gates (not thread work):** B-059 pre-pilot proof run (P0, needs keys and a budget). It runs after R2, R3 and B-091 (B-091 changes prompts, and replay recordings key on prompts) so live runs are bounded in time and cost, and it is the go/no-go for a pilot.
 
-**After both lanes:** B-093 (P2, threat-model hardening), B-095 (P2, scan queue and cancel in the UI), B-096 (P2, project membership screen), B-081..B-086 (live tier, still proposed), B-067, B-066, B-069, B-072, B-076, B-077, B-078.
+**After both lanes:** B-093 (P2, threat-model hardening), B-081..B-086 (live tier, still proposed), B-067, B-066, B-069, B-072, B-076, B-077, B-078.
 
 ### Proposed 2026-12-05 — *B-087, B-080, B-088 and B-079 are now ordered in the two-lane table above; B-081..B-086 still pending engineer review*
 
