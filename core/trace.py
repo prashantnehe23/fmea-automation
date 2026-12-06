@@ -27,7 +27,7 @@ EVENT_KINDS = frozenset({"item_created", "item_dropped", "score_set", "score_adj
 REASONS = frozenset({
     "duplicate_of_other_batch", "over_cap", "merged_by_place", "failed_schema", "unevidenced_edge",       # why an item was dropped or rejected
     "repaired_output", "truncated_reply", "citation_outside_file",                                          # B-072 warnings
-    "slower_than_baseline", "more_tokens_than_baseline", "count_far_from_history",
+    "slower_than_baseline", "more_tokens_than_baseline", "count_far_from_history", "score_rejected",
 })
 NUMBER_KEYS = frozenset({"severity", "occurrence", "detection", "rpn", "from_severity", "from_occurrence", "from_detection", "from_rpn",
                          "delta_rpn", "locked", "imported", "line", "lines", "baseline", "factor"})

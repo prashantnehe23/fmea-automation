@@ -176,9 +176,11 @@ def purge(days: int) -> None:
     cutoff = (datetime.now() - timedelta(days=days)).isoformat()
     _write("DELETE FROM trace_events WHERE ts < ?", (cutoff,))
     _write("DELETE FROM trace_spans WHERE started_at < ?", (cutoff,))
+    _write("DELETE FROM agent_scores WHERE eval_run_id IS NULL AND created_at < ?", (cutoff,))      # B-098 phase 2: a scan's own scores follow the trace
 
 
 def delete_for_workspace(workspace_id: int) -> None:
     """A project's traces go with the project (ADR-045 decision, engineer 2026-12-06)."""
     _write("DELETE FROM trace_events WHERE workspace_id=?", (workspace_id,))
     _write("DELETE FROM trace_spans WHERE workspace_id=?", (workspace_id,))
+    _write("DELETE FROM agent_scores WHERE eval_run_id IS NULL AND workspace_id=?", (workspace_id,))   # fixture rows are not customer data and stay

@@ -18,6 +18,8 @@ from test_finding_lifecycle import Harness, failure
 
 BASELINE = Path(eval_fixtures.__file__).with_name("eval_baseline.json")
 SECRET = "sk-PLANTED-SECRET-0123456789"
+from types import SimpleNamespace
+WS_OBJ = SimpleNamespace(customer="Own", project="proj", function="", business_tier="Tier 1", user_type="b2b", business_context="", customer_learning=True)
 
 
 @pytest.fixture
@@ -154,3 +156,29 @@ def test_the_split_is_enforced_from_ten_fixtures_and_the_gate_then_uses_the_held
     assert out["split_enforced"] is True and out["gate"] == {"linker": 0.9}                 # decided on the held-out ones only
     with pytest.raises(EvalRefused, match="tagged"):
         agent_eval.run(ten[:-1] + [fixture(10, "", 0.5)])
+
+
+# ── retention and deletion of the per-scan scores, and a refused score ────────
+
+def test_a_scans_scores_follow_the_trace_retention_and_the_projects_deletion_but_fixture_rows_stay(h):
+    from memory import trace_store
+    old = "2000-01-01T00:00:00"
+    mine = db.upsert_workspace(WS_OBJ)
+    rows_ = [dict(agent="saboteur", source="rule", score=0.5, workspace_id=mine), dict(agent="saboteur", source="judge", score=0.4, workspace_id=mine)]
+    store.add_scores(rows_)
+    store.add_scores([dict(agent="linker", source="fixture", score=1.0, eval_run_id=7)])
+    trace_store._write("UPDATE agent_scores SET created_at=? WHERE source='judge'", (old,))
+    trace_store.purge(180)
+    assert [r["source"] for r in rows()] == ["rule", "fixture"]                              # the old per-scan score is purged, the fixture row is not
+    trace_store.delete_for_workspace(mine)
+    assert [r["source"] for r in rows()] == ["fixture"]
+
+
+def test_a_refused_score_does_not_cost_the_scan_its_others_and_the_trace_says_so(h, monkeypatch):
+    monkeypatch.setattr(pipeline, "run_llm_judge", lambda *a, **k: [JudgeVerdict("Bad Agent Name", 0.5, 0.5, 0.5, 0.5, "x"), JudgeVerdict("saboteur", 0.6, 0.6, 0.6, 0.6, "y")])
+    h.scan([failure("A")])
+    assert [r["agent"] for r in rows("SELECT * FROM agent_scores WHERE source='judge'")] == ["saboteur"]
+    assert rows("SELECT * FROM agent_scores WHERE source='rule'")
+    from memory import trace_store
+    warned = [e for e in trace_store._read("SELECT * FROM trace_events WHERE kind='warning'") if e["reason"] == "score_rejected"]
+    assert len(warned) == 1 and warned[0]["n"] == 1 and warned[0]["stage"] == "eval"
