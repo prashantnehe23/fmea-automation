@@ -25,6 +25,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import datetime
 
 from core.provider_block import ProviderBlocked
 
@@ -48,6 +49,8 @@ def set_scan_context(scan_id: int | None, workspace_id: int | None) -> None:
     _ctx.workspace_id = workspace_id
     _ctx.run_id = str(uuid.uuid4())
     _ctx.model = get_model_name()
+    from core import trace
+    trace.begin(_ctx.run_id, workspace_id, _ctx.model)                     # B-098: the decision trace of this scan
 
 
 def update_scan_id(scan_id: int) -> None:
@@ -62,6 +65,8 @@ def get_run_id() -> str | None:
 
 def clear_scan_context() -> None:
     """Clear thread-local context after a pipeline run."""
+    from core import trace
+    trace.end()
     _ctx.scan_id = None
     _ctx.workspace_id = None
     _ctx.run_id = None
@@ -75,8 +80,12 @@ def agent_span(agent_name: str):
     Token delta is computed as the difference in cumulative counters from core.llm
     before and after the block — so each span captures only its own LLM calls.
     """
-    from core.llm import get_token_usage
+    from core.llm import get_repair_marks, get_token_usage
+    from core import trace
     before_p, before_c = get_token_usage()
+    before_r, before_t = get_repair_marks()
+    hits = trace.begin_stage()
+    started_at = datetime.now().isoformat()
     t0 = time.perf_counter()
     error_msg: str | None = None
     stage_token = _stage.set(agent_name)
@@ -104,6 +113,17 @@ def agent_span(agent_name: str):
             completion_tokens=after_c - before_c,
             error=error_msg,
         )
+        after_r, after_t = get_repair_marks()
+        trace.end_span(agent_name, started_at, duration_ms, after_p - before_p, after_c - before_c, _cost(after_p - before_p, after_c - before_c),
+                       "ok" if error_msg is None else "error", after_r - before_r, after_t - before_t, from_checkpoint=bool(hits))
+
+
+def _cost(prompt_tokens: int, completion_tokens: int) -> float:
+    try:
+        from core.costs import compute_cost
+        return compute_cost(getattr(_ctx, "model", None) or "gpt-5.1", prompt_tokens, completion_tokens)
+    except Exception:
+        return 0.0
 
 
 def record_retry(stage: str, reason: str) -> None:

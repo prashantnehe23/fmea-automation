@@ -29,6 +29,8 @@ _DEFAULTS: dict[str, Any] = {
     "spend_ceiling_scan_usd": 5.0,         # B-063: most one scan may spend; a request may lower it, never raise it
     "spend_ceiling_request_usd": 1.0,      # B-063: most one chat turn, fix proposal or similar request may spend
     "spend_ceiling_day_usd": 25.0,         # B-063: most one project may spend on scans per day
+    "trace_retention_days": 180,           # B-098 (ADR-045): days agent traces are kept; a project's traces go with the project
+    "trace_baseline_factor": 3.0,          # B-072: a stage this many times slower, costlier or bigger than its baseline gets a warning
     "source_retention_days": 30,   # B-042: days scanned source is kept; FMEA_SOURCE_RETENTION_DAYS overrides
 }
 

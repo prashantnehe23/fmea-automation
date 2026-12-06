@@ -60,3 +60,10 @@ What is missing: the decisions themselves. The raw and repaired model output, wh
 5. An OTLP export may come later, so the shape stays compatible; nothing is built now.
 6. The judge is advisory only and never a gate.
 7. The development and held-out split is enforced from about ten fixtures.
+
+## As built, phase 1 (B-098 with B-072, 2026-12-06)
+- `core/trace.py` is the only writer; `_clean` accepts event kinds and reasons from two closed lists, a finding only as its `f_` id, and numbers only under a closed list of keys. `memory/trace_store.py` holds `trace_spans` and `trace_events` (migration 9). A failed trace write is logged, never raised.
+- The span is written when `agent_span` closes the stage; items in and out come from `trace.counts` in the stage bodies; repairs and truncation come from counters on the scan's usage in `core/llm.py` (a reply whose JSON needed repair or a continuation, a reply cut short or salvaged); a unit loaded from a checkpoint marks its span `from_checkpoint`, and spans carry the job's `attempt`.
+- The chain route is `GET /api/workspace/{workspace_id}/findings/{finding_id}/chain` (a workspace in the path, like the other finding routes, so project membership applies through `PROJECT_SCOPE`), not `/api/findings/{finding_id}/chain`. The trace route is `GET /api/scans/{id}/trace` (the scan id is the job id). A person's later adjustment is merged into the chain from the existing `adjustments` table.
+- Events are written from the scan's own thread. Work done in worker threads (parallel batches) counts in the stage's span (tokens, repairs, truncation, checkpoint use) but not as events.
+- Settings: `trace_retention_days` (180, purged with the source purge; a project's traces are deleted with the project) and `trace_baseline_factor` (3.0). The baseline is the median of the stage's last ten spans for the same model, needing at least three; the count check also needs a median of at least three.

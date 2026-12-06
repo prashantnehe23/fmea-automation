@@ -25,7 +25,7 @@ import KpiRow from '../components/KpiRow';
 import { SCOPE_LABEL, ALL_RISKS } from '../data';
 import { filterRisks, getSelectionLabel, aggregateBy } from '../helpers';
 import { streamGithubScan, streamScan, STAGE_LABELS, deleteWorkspaceScenarios, previewGithubRepo, continueScan, watchScan, EstimateRequired } from '../api';
-import { BudgetWarning, EstimateConfirm } from '../components/SpendNotices';
+import { BudgetWarning, EstimateConfirm, StageWarnings } from '../components/SpendNotices';
 
 // ── Stage order constants ─────────────────────────────────────────────────────
 
@@ -464,6 +464,7 @@ export default function ScanPage({
   const [deepScan, setDeepScan] = useState(false);                 // hunt exploit paths across components (B-028 phase B)
   const [pendingEstimate, setPendingEstimate] = useState(null);   // { repoUrl, forceRerun, estimate }
   const [confirmation, setConfirmation] = useState(null);         // B-097: { estimate, start } the server asked the person to confirm
+  const [stageWarnings, setStageWarnings] = useState([]);           // B-072: notices from the stages of the running scan
   const [budgetWarning, setBudgetWarning] = useState(null);       // B-097: the latest 70 / 80 / 90 % notice of the running scan
   const [jobId, setJobId] = useState(null);                       // B-097: the finished scan's job, to continue it if the limit stopped it
   const starting = useRef(false);        // a second click while the estimate is being fetched must not start a second scan
@@ -486,6 +487,7 @@ export default function ScanPage({
     setPendingEstimate(null);
     setConfirmation(null);
     setBudgetWarning(null);
+    setStageWarnings([]);
     setScan(true);
     setScanError('');
     setScanErrorAction(null);
@@ -515,6 +517,8 @@ export default function ScanPage({
           setScanError(event.msg ?? 'Scan failed');
           setScanErrorAction(event.action ?? null);
           setScan(false);
+        } else if (event.stage === 'stage_warning') {                          // B-072: a notice, never a failure
+          setStageWarnings(prev => [...prev, event]);
         } else if (event.stage === 'budget_warning') {
           setBudgetWarning(event);
         } else {
@@ -539,6 +543,7 @@ export default function ScanPage({
     if (!pasteCode.trim()) return;
     setConfirmation(null);
     setBudgetWarning(null);
+    setStageWarnings([]);
     setScan(true);
     setScanError('');
     setScanErrorAction(null);
@@ -564,6 +569,8 @@ export default function ScanPage({
           setScanError(event.msg ?? 'Scan failed');
           setScanErrorAction(event.action ?? null);
           setScan(false);
+        } else if (event.stage === 'stage_warning') {                          // B-072: a notice, never a failure
+          setStageWarnings(prev => [...prev, event]);
         } else if (event.stage === 'budget_warning') {
           setBudgetWarning(event);
         } else {
@@ -591,6 +598,7 @@ export default function ScanPage({
     setScan(true);
     setScanError('');
     setBudgetWarning(null);
+    setStageWarnings([]);
     const order = stageOrder;
     setStages(order.map(s => ({ stage: s })));
     try {
@@ -604,6 +612,8 @@ export default function ScanPage({
         } else if (event.stage === 'error') {
           setScanError(event.msg ?? 'Scan failed');
           setScan(false);
+        } else if (event.stage === 'stage_warning') {                          // B-072: a notice, never a failure
+          setStageWarnings(prev => [...prev, event]);
         } else if (event.stage === 'budget_warning') {
           setBudgetWarning(event);
         } else {
@@ -913,6 +923,7 @@ export default function ScanPage({
           <ProgressPanel stages={stages} stageOrder={stageOrder} error={scanError} />
         )}
         {scanning && <BudgetWarning warning={budgetWarning} />}
+        <StageWarnings warnings={stageWarnings} />
         {!scanning && confirmation && (
           <EstimateConfirm estimate={confirmation.estimate} onConfirm={confirmation.start} onCancel={() => setConfirmation(null)} />
         )}
