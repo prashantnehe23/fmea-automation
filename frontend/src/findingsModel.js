@@ -41,5 +41,5 @@ export function impactText(r) {
 
 export const STATE_LABEL = {
   new: 'New', confirmed: 'Confirmed', fix_candidate: 'Fix candidate', fixed: 'Fixed',
-  regressed: 'Regressed', accepted: 'Risk accepted', unresolved: 'Unresolved',
+  regressed: 'Regressed', accepted: 'Risk accepted', unresolved: 'Unresolved', dismissed: 'Not a real finding',
 };

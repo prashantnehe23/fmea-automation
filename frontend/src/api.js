@@ -191,6 +191,12 @@ export async function getAgentPerformance(days = 90) {
   return _json(res, `Could not read the agent performance (HTTP ${res.status}).`);
 }
 
+/** B-068 (ADR-046): how people decided on this project's findings, scores and fixes (members). */
+export async function getProjectOutcomes(projectId) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/outcomes`);
+  return _json(res, `Could not read the outcomes (HTTP ${res.status}).`);
+}
+
 /** B-067: recent failures, provider status, queue and retention (administrators). */
 export async function getOpsSummary() {
   const res = await apiFetch(`${BASE}/api/ops/summary`);

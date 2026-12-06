@@ -4,7 +4,7 @@ import AggTable from '../components/AggTable';
 import { PRI } from '../helpers';
 import { SCOPE_LABEL } from '../data';
 import { getSelectionLabel, aggregateBy } from '../helpers';
-import { getTelemetry } from '../api';
+import { getTelemetry, getProjectOutcomes } from '../api';
 import { domainLabel } from '../components/Chip';
 
 // ── Agent display order & labels ──────────────────────────────────────────────
@@ -53,6 +53,34 @@ function CostSparkline({ points }) {
       <path d={d} fill="none" stroke="#6366f1" strokeWidth="1.5" strokeLinejoin="round" />
       <circle cx={x(vals.length - 1)} cy={y(vals[vals.length - 1])} r="2.5" fill="#6366f1" />
     </svg>
+  );
+}
+
+// B-068 (ADR-046): how people decided on this project's findings and fixes. A rate only from five decisions.
+export function OutcomePanel({ projectId }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    setData(null);
+    if (projectId) getProjectOutcomes(projectId).then(setData).catch(() => setData(null));
+  }, [projectId]);
+  if (!data) return null;
+  const line = (label, m) => (
+    <div className="flex justify-between text-sm py-1" data-testid={`outcome-${label}`}>
+      <span className="text-gray-600">{label}</span>
+      <span className="font-semibold text-gray-800">
+        {m.too_few ? `${m.accepted} of ${m.decided}: too few decisions for a rate` : `${Math.round(m.rate * 100)}% (${m.accepted} of ${m.decided})`}
+      </span>
+    </div>
+  );
+  return (
+    <div className="bg-white rounded-2xl border border-gray-100 p-5 mb-4" aria-label="How people decided">
+      <h3 className="text-sm font-bold text-gray-700 mb-2">How people decided · last {data.days} days</h3>
+      {line('Findings accepted as real', data.triage)}
+      {line('Fixes accepted', data.fix)}
+      <p className="text-xs text-gray-500 mt-1">
+        Scores agreed with: {data.score_agreement.too_few ? `${data.score_agreement.accepted} of ${data.score_agreement.decided}` : `${Math.round(data.score_agreement.rate * 100)}%`}
+      </p>
+    </div>
   );
 }
 
@@ -416,6 +444,8 @@ export default function DashboardPage({ persona, sel, scope, liveRisks, liveCont
               ));
             })()}
           </div>
+
+          <OutcomePanel projectId={sel?.projectId} />
 
           {/* Cost Tracking */}
           <CostPanel workspaceId={workspaceId} />

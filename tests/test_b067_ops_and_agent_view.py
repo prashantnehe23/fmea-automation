@@ -152,7 +152,7 @@ def test_per_agent_trends_by_model_and_prompt_version_with_a_flag_for_a_drop(his
     assert [(t["day"], t["rule_score"]) for t in sab["trend"]] == [(d1, 0.9), (d2, 0.6)]
     assert by["actuary"]["regression"] is None                                          # 0.02 is below the threshold
     assert by["linker"]["regression"]["score"] == "fixture" and by["linker"]["regression"]["drop"] == pytest.approx(0.3)
-    assert out["judge_is_advisory"] is True and out["outcomes"] is None and out["drop_threshold"] == 0.10
+    assert out["judge_is_advisory"] is True and out["outcomes"] == [] and out["drop_threshold"] == 0.10
 
 
 def test_the_judge_alone_never_raises_a_flag_and_the_filters_narrow_the_view(app):  # noqa: F811

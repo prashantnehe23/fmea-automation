@@ -180,6 +180,23 @@ async def propose_fix(req: FixRequest, request: Request):
     return {"finding_id": req.finding_id, "failure_mode": failure.failure_mode, "action_id": req.action_id, **proposal}
 
 
+def _record_fix_outcome(req, username: str) -> None:
+    """B-068 (ADR-046): a person's decision on a proposed fix is an outcome of the remediation agent."""
+    from core import outcomes
+    from core.checkpoints import prompt_version
+    from core.llm import get_model_name
+    from memory import outcome_store
+    signal = {"accepted": "fix_accepted", "edited": "fix_edited", "rejected": "fix_rejected"}[req.decision]
+    with db._lock:
+        conn = db.get_db()
+        try:
+            outcome_store.insert(conn, req.workspace_id, req.finding_id, signal, outcomes.SIGNALS[signal][0], "human", username, {},
+                                 scan_id=req.scan_id, agent="sre", model=get_model_name(), prompt_version=prompt_version())
+            conn.commit()
+        finally:
+            conn.close()
+
+
 @router.post("/api/remediate/decision")
 async def record_fix_decision(req: FixDecision, request: Request):
     """Record accepted, edited or rejected with the person's name; the diff is rebuilt from their final text."""
@@ -195,6 +212,7 @@ async def record_fix_decision(req: FixDecision, request: Request):
         raise HTTPException(422, f"Those edits do not fit the stored files: {exc}") from None
     clean = lambda text: " ".join(str(text).replace("|", "/").split())[:160]          # model-written text: one line, no separators
     touched = ", ".join(sorted({clean(e["file"]) for e in final["edits"]})) or "none"
+    _record_fix_outcome(req, request.state.user["username"])
     auth.record_event(request.state.user, f"fix_{req.decision}",
                       f"{clean(failure.failure_mode)} ({req.finding_id}) | action {clean(req.action_id)} | scan {req.scan_id} | files {touched} | diff sha256 {final['diff_sha256']}")
     return {"decision": req.decision, "finding_id": req.finding_id, "failure_mode": failure.failure_mode, "action_id": req.action_id, "diff": final["diff"],
