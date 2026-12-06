@@ -29,6 +29,7 @@ import {
   getProjectScan,
 } from './api';
 import LoginPage from './pages/LoginPage';
+import OperationsPage from './pages/OperationsPage';
 import SubTabs from './components/SubTabs';
 
 // The view each real role gets; the persona switcher only exists in demo mode (B-015)
@@ -42,6 +43,7 @@ const PAGES = {
   mitigations: MitigationsPage,
   remediation: RemediationPage,
   dashboard:   DashboardPage,
+  ops:         OperationsPage,
 };
 
 // ── Storage keys (v2 = fresh start; old v1 mock data is ignored) ──────────────

@@ -30,7 +30,7 @@ def scan_error_event(exc: BaseException) -> dict:
         log.warning("provider blocked a scan: %s", exc)
         return {"stage": "error", "msg": blocked_message(exc, "scan"), "code": "provider_blocked",
                 "action": "choose_model"}
-    log.warning("scan failed: %s: %s", type(exc).__name__, exc)
+    log.debug("scan failed: %s", type(exc).__name__)          # B-067: the record is core/logs.py::scan_failed, and no exception text is logged
     if isinstance(exc, LLMCallFailed) and exc.__cause__ is not None:
         exc = exc.__cause__                                  # B-070: the user sees the provider error behind the retries
     provider_id = provider_for_model(get_model_name())

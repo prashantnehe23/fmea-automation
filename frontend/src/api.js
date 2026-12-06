@@ -185,6 +185,25 @@ export async function getUsage(projectId) {
   return _json(res, `Could not read the spend limits (HTTP ${res.status}).`);
 }
 
+/** B-098 phase 3: per agent, model and prompt version over time (administrators and security engineers). */
+export async function getAgentPerformance(days = 90) {
+  const res = await apiFetch(`${BASE}/api/agents/performance?days=${days}`);
+  return _json(res, `Could not read the agent performance (HTTP ${res.status}).`);
+}
+
+/** B-067: recent failures, provider status, queue and retention (administrators). */
+export async function getOpsSummary() {
+  const res = await apiFetch(`${BASE}/api/ops/summary`);
+  return _json(res, `Could not read the operations summary (HTTP ${res.status}).`);
+}
+export const opsBundleUrl = `${BASE}/api/ops/bundle`;
+
+/** B-098: what the scans and people did to one finding, oldest first. */
+export async function getFindingChain(workspaceId, findingId) {
+  const res = await apiFetch(`${BASE}/api/workspace/${workspaceId}/findings/${findingId}/chain`);
+  return _json(res, `Could not read how this finding was produced (HTTP ${res.status}).`);
+}
+
 /** B-097: carry on a scan the spend limit stopped; watch it with watchScan. */
 export async function continueScan(scanId) {
   const res = await apiFetch(`${BASE}/api/scans/${scanId}/continue`, { method: 'POST' });

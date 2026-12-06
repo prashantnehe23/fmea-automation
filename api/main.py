@@ -23,6 +23,7 @@ from api.routers import ci as ci_router
 from api.routers import crypto as crypto_router
 from api.routers import inventory as inventory_router
 from api.routers import jobs as jobs_router
+from api.routers import ops as ops_router
 from api.routers import members as members_router
 from api.routers import imports as imports_router
 from api.routers import eval as eval_router
@@ -68,6 +69,7 @@ app.add_middleware(
 app.include_router(auth_router.router)
 app.include_router(scan.router)
 app.include_router(jobs_router.router)
+app.include_router(ops_router.router)
 app.include_router(members_router.router)
 app.include_router(ci_router.router)
 app.include_router(crypto_router.router)
@@ -93,6 +95,8 @@ async def startup() -> None:
     check_mode()                                # refuses record mode without FMEA_LLM_ALLOW_RECORD=1 (B-092)
     bootstrap_admin_from_env()
     from core import scan_jobs
+    from core import logs
+    logs.configure()                            # B-067: JSON log lines when FMEA_LOG_JSON is set
     scan_jobs.recover()                         # B-060: scans that were queued or running when the server stopped are failed
     encrypt_stored_keys()                       # raises with a clear message if FMEA_SECRET_KEY is invalid
     try:

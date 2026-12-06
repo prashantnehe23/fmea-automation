@@ -1,0 +1,2 @@
+# B-098 phase 3 report (with B-067)
+Tests: tests/test_b067_ops_and_agent_view.py (the performance cases), frontend OperationsPage.test.jsx. The view flags a drop of 0.10 or more in the rule or fixture score between consecutive versions of an agent; the judge never flags. Outcome rates stay empty until B-068. Unverified: the page in a browser, a real history of scans (the tests seed spans and scores).

@@ -78,7 +78,7 @@ export default function Sidebar({ persona, step, sel, hierarchy, scanHistory, on
 
       {/* Navigation: four plain entries (B-054 step 1) */}
       <nav aria-label="Main" className="px-3 py-3 border-t border-blue-200 flex-shrink-0">
-        {NAV_GROUPS.map(g => {
+        {NAV_GROUPS.filter(g => !g.roles || g.roles.includes(user?.role)).map(g => {
           const isMain   = g.steps.some(id => primarySteps.includes(id));
           const isActive = g.steps.includes(step);
           const count    = counts?.[g.id === 'fixes' ? 'fixes' : g.id === 'findings' ? 'findings' : null];
