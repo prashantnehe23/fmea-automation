@@ -572,6 +572,8 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
+**Follow-up 2026-12-06 (found in B-079):** `FailureMode(**stored)` dropped `finding_id` (its input coercion is for model output, and a model must not choose ids). Every site that reads a stored finding back (analysis cache, workspace cache, the remediation route twice, imported findings) now uses `core.findings.failure_from_stored`; `tests/test_b061_finding_id_round_trip.py` covers each, and a model's own `finding_id` is still ignored.
+
 ### B-089 · Finish id keying in the PR check and the actuary `[x]` DONE 2026-12-05 — P1 — *covered by ADR-041*
 
 **Why:** B-061 left two places keyed by finding name. In `core/pr_check.py`, baseline lifecycle states are paired by `failure_mode`, so two same-name findings can show each other's state on a pull request. The actuary's locked S/O/D lookup is also by name, so a second same-name finding inherits the first one's locked scores.
@@ -2135,7 +2137,7 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 - [x] Degree cap: a ubiquitous component (auth middleware fixture) does not dominate the graph (test) — `::test_an_auth_middleware_called_by_sixty_handlers_keeps_the_cap_and_nothing_else_loses_an_edge`
 - [x] Report in `docs/harness/B-088/`
 
-### B-079 · Exploit-chain composition across findings (linker) + real-repo eval fixtures `[ ]` APPROVED 2026-12-05 — P1 (ADR-037 accepted 2026-12-05; depends on B-087, done)
+### B-079 · Exploit-chain composition across findings (linker) + real-repo eval fixtures `[x]` DONE 2026-12-06 (phases a-d; the eval-suite criterion moved to B-098 phase 2) — P1 (ADR-037 accepted 2026-12-05; depends on B-087, done)
 
 **Why:** findings are scored and registered independently (ADR-015/019/020), so per-finding RPN cannot express chains. The reference-fixture scan showed two failure modes composing into a higher-impact chain (a CI release-path compromise laundered into a signed, transparency-logged release) and one root cause reported twice under different framings. The general lesson: findings need structured preconditions/effects, and composition needs eval fixtures from real code.
 
@@ -2149,8 +2151,8 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 - [x] *(phase b, 2026-12-06)* Go in the tree-sitter code index, `tree-sitter-go==0.25.0` pinned (`tests/test_b079b_go_index.py`, fixtures `tests/fixtures/code_index_go/`)
 - [x] Each **synthetic** fixture repo reproduces its labelled findings with correct file:line evidence (tests); *(c1: `test_edges_carry_file_line_evidence_that_exists_and_a_confidence`)* the advisory-labelled public repositories are evaluated later with the B-046 baselines
 - [x] Linker composes at least one multi-finding chain per synthetic fixture, rejects a planted impossible edge (negative control), and reproduces the retagged-action chain (positive control) *(c1: `tests/chain_fixtures.py`, three repos; 11 tests fail when the evidence check is removed)*
-- [x] Chain scoring and cut-point ranking per ADR-037; remediator orders fixes by chain weight; before/after in in-memory rescan *(c1 scoring and cut points; d: `test_fixes_are_applied_by_chain_weight_then_rpn`, `test_each_fix_reports_the_chain_weight_before_and_after_the_in_memory_rescan`; chain diagram in the scan view, `frontend/src/__tests__/ChainDiagram.test.jsx`)*
-- [ ] Eval suite (ADR-032) passes with the synthetic fixtures included; report in `docs/harness/B-079/`
+- [x] Chain scoring and cut-point ranking per ADR-037; remediator orders fixes by chain weight; before/after in in-memory rescan *(c1 scoring and cut points; d: `test_fixes_are_applied_by_chain_weight_then_rpn`, `test_each_fix_reports_the_chain_weight_before_and_after_the_in_memory_rescan`; chain diagram in the scan view, `frontend/src/__tests__/ChainDiagram.test.jsx`)* **Amended 2026-12-06:** chain Occurrence is the minimum of the members' (ADR-037 decision 4, with the fixture numbers); the ordering of fixes (sum or max of chain RPN) is not decided, left as built
+- [x] ~~Eval suite (ADR-032) passes with the synthetic fixtures included~~ **Moved 2026-12-06 (engineer) to B-098 phase 2** (the agent evals runner, lane R); the report is in `docs/harness/B-079/`. The synthetic fixtures run in the normal suite (`tests/chain_fixtures.py`); the advisory-labelled public repositories are evaluated with the B-046 baselines
 
 ### B-080 · Crypto inventory and PQC readiness scan phase (crypto_scanner) `[ ]` APPROVED 2026-12-05 — P1, *ADR-038 Accepted 2026-12-05, two phases; lane N items N1 and N3*
 

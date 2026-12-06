@@ -20,7 +20,7 @@ from core.line_numbers import number_lines
 from core.batch_merge import merge_contexts, merge_failures, merge_linkage
 from core.llm import call_llm, get_call_count, get_model_name, get_salvage_count, reset_call_count
 from core.providers import provider_for_model
-from core.findings import ensure_finding_ids, finding_identity, match_finding_ids
+from core.findings import ensure_finding_ids, failure_from_stored, finding_identity, match_finding_ids
 from core.models import ControlAssessment, FailureMode, RemediationPlan, RiskScore, RootCause, ScenarioLinkageReport, SystemContext, ValidationResult
 from core.sarif import _where, merge_by_place, merge_imported
 from core.priority import exploit_confirmed_from, guarded_severity, priority_for
@@ -284,7 +284,7 @@ def _run_fmea(
     active = _db.active_imported_findings(workspace_id) if workspace_id and persist else []
     imported_summary = {"added": 0, "merged": 0}
     if active:
-        failures, added, merged = merge_imported(failures, [FailureMode(**p["finding"]) for p in active])
+        failures, added, merged = merge_imported(failures, [failure_from_stored(p["finding"]) for p in active])
         imported_summary = {"added": added, "merged": merged}
         for f in failures[len(failures) - added:]:
             where = _where(f.evidence)

@@ -26,7 +26,8 @@ from core.budget import BudgetReached
 from core.provider_block import ProviderBlocked
 from api.store import build_workspace, next_rem_id, remediation_owner, remediation_store
 from memory import scan_jobs as job_store
-from core.models import FailureMode, RemediationPlan, RiskScore
+from core.findings import failure_from_stored
+from core.models import RemediationPlan, RiskScore
 
 router = APIRouter()
 
@@ -59,7 +60,7 @@ async def submit_remediation(req: RemediateRequest, request: Request):
         yield sse_event({"stage": "init", "msg": "Auto-remediation started"})
 
         try:
-            failures = [FailureMode(**f).model_copy(update={"finding_id": f.get("finding_id", "")}) for f in result.get("failures", [])]     # B-079: the model drops the id on construction
+            failures = [failure_from_stored(f) for f in result.get("failures", [])]
             risks    = [RiskScore(**r)   for r in result.get("risks", [])]
             plans    = [RemediationPlan(**p) for p in result.get("remediations", [])]
         except Exception as exc:
@@ -161,7 +162,7 @@ def _stored_fix_target(req: FixRequest):
     if not files:
         raise HTTPException(409, "The source code of this scan is no longer stored (source retention), so a fix cannot be written. "
                                  "Run the scan again, or keep source code for longer in the retention setting.")
-    return FailureMode(**failures[index]), action, files
+    return failure_from_stored(failures[index]), action, files
 
 
 @router.post("/api/remediate/finding")

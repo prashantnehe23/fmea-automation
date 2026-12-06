@@ -75,10 +75,10 @@ DATA_ANSWER = answer([
 ])
 
 FIXTURES = {
-    "ci_release": dict(files=CI_FILES, nodes=CI_NODES, answer=CI_ANSWER, chains=[[fid(1), fid(2), fid(3), fid(4)]], rpn={(fid(1), fid(2), fid(3), fid(4)): (9, 4, 7)},
+    "ci_release": dict(files=CI_FILES, nodes=CI_NODES, answer=CI_ANSWER, chains=[[fid(1), fid(2), fid(3), fid(4)]], rpn={(fid(1), fid(2), fid(3), fid(4)): (9, 7, 7)},
                        considered=20, matched=4, rejected=1, planted=(fid(4), fid(5))),
-    "web_admin": dict(files=WEB_FILES, nodes=WEB_NODES, answer=WEB_ANSWER, chains=[[fid(1), fid(2), fid(3)]], rpn={(fid(1), fid(2), fid(3)): (9, 2, 6)},
+    "web_admin": dict(files=WEB_FILES, nodes=WEB_NODES, answer=WEB_ANSWER, chains=[[fid(1), fid(2), fid(3)]], rpn={(fid(1), fid(2), fid(3)): (9, 5, 6)},
                       considered=12, matched=4, rejected=2, planted=(fid(2), fid(4))),
-    "data_export": dict(files=DATA_FILES, nodes=DATA_NODES, answer=DATA_ANSWER, chains=[[fid(1), fid(2)]], rpn={(fid(1), fid(2)): (8, 4, 6)},
+    "data_export": dict(files=DATA_FILES, nodes=DATA_NODES, answer=DATA_ANSWER, chains=[[fid(1), fid(2)]], rpn={(fid(1), fid(2)): (8, 6, 6)},
                         considered=6, matched=2, rejected=1, planted=(fid(1), fid(3))),
 }

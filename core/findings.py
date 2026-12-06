@@ -70,6 +70,15 @@ def finding_id_for(workspace_id: int, seed: str, taken: set[str] | frozenset[str
         n += 1
 
 
+def failure_from_stored(stored: dict):
+    """A stored finding as a FailureMode, with its stable id (B-061). `FailureMode(**stored)` drops `finding_id` on purpose (its input
+    coercion is for model output, and a model must not choose ids), so every place that reads findings back from storage uses this."""
+    from core.models import FailureMode
+    failure = FailureMode(**stored)
+    fid = stored.get("finding_id")
+    return failure.model_copy(update={"finding_id": fid}) if isinstance(fid, str) and _ID.fullmatch(fid) else failure
+
+
 def finding_uri_token(finding_id: str) -> str:
     """The URL-safe token an `fmea:` finding URI is built from (B-087, ADR-040). The id itself, checked."""
     if not isinstance(finding_id, str) or not _ID.fullmatch(finding_id):
