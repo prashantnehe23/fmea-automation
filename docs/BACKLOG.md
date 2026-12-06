@@ -910,11 +910,13 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 **Scope:** a time budget per check (setting) that stops starting new model calls when reached and returns what is finished, saying what was not examined; the fast path examines the changed files and their direct dependents (using `core/code_index.py` or the component map, to be chosen in the item), runs surveyor and saboteur, and skips controls, root cause, SRE and validator; the full scan on the main branch (scheduled or on merge) keeps the full detail; the comment says which depth ran.
 
 **Acceptance criteria:**
-- [ ] With the time budget reached, the check returns a verdict on what was examined and names what was not (test with a fake slow model)
-- [ ] A change to one file examines that file and its direct dependents only (test on a fixture repository)
-- [ ] The fast path makes no controls, root-cause, SRE or validator calls (test with call counts)
-- [ ] The comment states the depth and what was skipped (test)
+- [x] With the time budget reached, the check returns a verdict on what was examined and names what was not (test with a fake slow model) — `tests/test_b075_pr_fast_path.py::test_with_the_time_budget_reached_the_check_names_what_was_examined_and_what_was_not` (a fake slow model on a fake clock), `test_a_deterministic_finding_still_fails_the_check_when_the_time_budget_is_reached`, `test_the_deadline_stops_new_calls_only_and_a_spend_stop_still_says_money`
+- [x] A change to one file examines that file and its direct dependents only (test on a fixture repository) — `tests/test_b075_pr_fast_path.py::test_a_change_to_one_file_examines_that_file_and_its_direct_dependents_only`
+- [x] The fast path makes no controls, root-cause, SRE or validator calls (test with call counts) — `tests/test_b075_pr_fast_path.py::test_the_fast_path_makes_no_controls_root_cause_sre_or_validator_calls`
+- [x] The comment states the depth and what was skipped (test) — `tests/test_b075_pr_fast_path.py::test_the_comment_states_the_depth_and_what_was_skipped`
 - [ ] On the recorded repository with a one-file change, the check finishes within the budget set for it (measured with B-073 simulated latency, number agreed with the engineer)
+
+**Built (2026-12-06), criterion 5 still open:** `run_fmea(depth="fast")` (surveyor, saboteur and actuary; placeholders for controls, root cause, the crypto model stage, remediation, validation, judge and linker), `core/pr_scope.py` (direct dependents from `core/code_index.py` call edges, at most 20, within the files the check fetched), the time budget (`Tracker` deadline in `core/budget.py`: no model call starts after it; per-project `time_budget_s`, migration 8; a request may lower it), `POST /api/pr-check` fields `depth` (default `fast`) and `time_budget_s`, and the comment's depth line and "Not examined by the model pass" list. The verdict rule and the B-093 floor and tripwire are unchanged. **Criterion 5 (the recorded repository, one-file change, the agreed number) is not proven:** the paid B-073 recording of the pinned repository does not exist yet, so it needs that recording and the engineer's number.
 
 ---
 

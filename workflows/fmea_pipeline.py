@@ -145,6 +145,7 @@ def _run_fmea(
     batches: list[str] | None = None,
     persist: bool = True,
     discovery: str = "scenarios",
+    depth: str = "full",
 ) -> dict:
     """
     Run the full FMEA pipeline with caching, learning, validation, and evaluation.
@@ -155,6 +156,9 @@ def _run_fmea(
     batches: the code split into passes for a large repository; each is scanned on its own and the findings merged.
     discovery: 'scenarios' (the saboteur's brainstorm) or 'paths' (B-028 phase B: hunt exploit paths across components, verify
                each against the code, and score the verified ones; locked findings are not carried over in this mode).
+    depth: 'full', or 'fast' (B-075, the pull-request check): surveyor, saboteur and the actuary only. Controls, root cause, the
+           model part of the crypto stage, remediation plans, the validator, the judge and the linker are skipped and their
+           results are placeholders ("Not assessed"), so a finding is scored but unvalidated.
     workspace: optional WorkspaceContext — scopes cache, learning, and eval history
                per customer/project.  Pass None to use global (legacy) paths.
 
@@ -180,6 +184,8 @@ def _run_fmea(
             cached["scope"] = scope
             _refresh_lifecycle(cached, workspace)
             return cached
+
+    fast = depth == "fast"
 
     # ── Reset call counter for this run ───────────────────────────────────────
     progress = progress or ScanProgress()
@@ -289,7 +295,7 @@ def _run_fmea(
     with agent_span("controls"):
         reports, controls = [], [None] * len(failures)
         groups = [[k for k, o in enumerate(origin) if o == i] for i in range(len(prompt_codes))]
-        todo = [i for i, idx in enumerate(groups) if idx]
+        todo = [] if fast else [i for i, idx in enumerate(groups) if idx]            # B-075: the fast path assesses no controls
         assessed = parallel.ordered_map(lambda i: checkpoints.resumable(                       # B-074, B-071
             "controls", f"batch:{i}", lambda: _assess([failures[k] for k in groups[i]], prompt_codes[i]),
             tuple[list[ScenarioLinkageReport], list[ControlAssessment]]), todo)
@@ -298,6 +304,8 @@ def _run_fmea(
             for k, assessment in zip(groups[i], group_controls):
                 controls[k] = assessment
         scenario_linkage = reports[0] if len(reports) == 1 else merge_linkage(reports)
+        controls = [c or ControlAssessment(failure_mode=f.failure_mode, controls={}, control_maturity="Not assessed", gaps=["not assessed"])
+                    for f, c in zip(failures, controls)]
 
     # Root cause (B-029): where each finding's lasting fix lives; the preventive agent is shaped by it. It runs before the
     # actuary because it needs only the findings and controls, and so that an imported finding that repeats one of
@@ -307,8 +315,8 @@ def _run_fmea(
     with agent_span("root_cause"):
         root_causes = []
         for s_, e_ in _chunks(len(failures)):
-            root_causes += checkpoints.resumable("root_cause", f"chunk:{s_}", lambda: run_root_cause_analyst(failures[s_:e_], controls[s_:e_]),
-                                                 list[RootCause])
+            root_causes += [RootCause(failure_mode=f.failure_mode) for f in failures[s_:e_]] if fast else checkpoints.resumable(
+                "root_cause", f"chunk:{s_}", lambda: run_root_cause_analyst(failures[s_:e_], controls[s_:e_]), list[RootCause])
     failures = [f.model_copy(update={"cwe": rc.cwe}) if f.cwe == "unmapped" and rc.cwe != "unmapped" else f
                 for f, rc in zip(failures, root_causes)]      # our own findings get the analyst's CWE (B-045)
     if any(f.source != "fmea" for f in failures):
@@ -319,7 +327,7 @@ def _run_fmea(
 
     progress.enter("crypto")
     with agent_span("crypto"):
-        crypto_extra = checkpoints.resumable("crypto", "", lambda: crypto_stage.run(code, scope), dict)             # B-080 phase 2: model context and vulnerability lookup; the inventory is built below
+        crypto_extra = {} if fast else checkpoints.resumable("crypto", "", lambda: crypto_stage.run(code, scope), dict)             # B-080 phase 2: model context and vulnerability lookup; the inventory is built below
     progress.record(crypto_extra=crypto_extra)
 
     # Finding ids (B-061, B-089): each finding takes its registry row's id before scoring, so locked scores pair by id, not
@@ -346,16 +354,17 @@ def _run_fmea(
     progress.enter("sre")
     with agent_span("sre"):
         by_risk = sorted(range(len(risks)), key=lambda k: -risks[k].rpn)
-        planned = set(by_risk[:MAX_REMEDIATION_PLANS])
+        planned = set() if fast else set(by_risk[:MAX_REMEDIATION_PLANS])             # B-075: no remediation plans on the fast path
         remediations = [
             checkpoints.resumable("sre", f"finding:{k}", lambda: run_sre_agent(f, c, r, domain=domains.get(f.failure_mode)), RemediationPlan)
             if k in planned else RemediationPlan(
                 failure_mode=f.failure_mode,
-                fixes=[f"Not generated: the limit of {MAX_REMEDIATION_PLANS} remediation plans per scan was reached "
+                fixes=["Not generated on the pull-request fast path." if fast else
+                       f"Not generated: the limit of {MAX_REMEDIATION_PLANS} remediation plans per scan was reached "
                        "(highest risk first). Ask in the results chat or rescan."])
             for k, (f, c, r) in enumerate(zip(failures, controls, risks))
         ]
-        skipped_plans = [failures[k].failure_mode for k in range(len(failures)) if k not in planned]
+        skipped_plans = [] if fast else [failures[k].failure_mode for k in range(len(failures)) if k not in planned]
 
     # ── Validator (single batched call) ────────────────────────────────────────
     progress.record(remediations=remediations)
@@ -363,7 +372,8 @@ def _run_fmea(
     with agent_span("validator"):
         validations = []
         for s_, e_ in _chunks(len(failures)):
-            validations += checkpoints.resumable("validator", f"chunk:{s_}", lambda: run_validator(failures[s_:e_], risks[s_:e_]), list[ValidationResult])
+            validations += [ValidationResult(failure_mode=f.failure_mode) for f in failures[s_:e_]] if fast else checkpoints.resumable(
+                "validator", f"chunk:{s_}", lambda: run_validator(failures[s_:e_], risks[s_:e_]), list[ValidationResult])
 
     # Apply validated score adjustments — locked scenarios are exempt.
     # The validator is an LLM agent and is non-deterministic; applying its
@@ -440,7 +450,7 @@ def _run_fmea(
     with agent_span("llm_judge"):
         # The judge rates the run as a whole from a sample: the highest-risk findings, at most one chunk
         top = sorted(range(len(risks)), key=lambda k: -risks[k].rpn)[:AGENT_CHUNK] if len(risks) > AGENT_CHUNK else None
-        judge_verdicts = checkpoints.resumable("llm_judge", "", lambda: (       # B-071
+        judge_verdicts = [] if fast else checkpoints.resumable("llm_judge", "", lambda: (       # B-071
             run_llm_judge(failures, risks, validations, remediations) if top is None else run_llm_judge(
                 [failures[k] for k in sorted(top)], [risks[k] for k in sorted(top)],
                 [validations[k] for k in sorted(top)], [remediations[k] for k in sorted(top)])), list[JudgeVerdict])
@@ -449,7 +459,7 @@ def _run_fmea(
     # ── Exploit chains (B-079, ADR-037): one model call per chunk of findings tags them, the rest is deterministic ──────────
     progress.enter("linker")
     with agent_span("linker"):
-        chains, chains_stats = _link_findings(failures, risks, code)
+        chains, chains_stats = chain_linker.empty("skipped") if fast else _link_findings(failures, risks, code)
     progress.record(chains=chains, chains_stats=chains_stats)
 
     # ── Eval persistence + drift detection ────────────────────────────────────

@@ -12,6 +12,7 @@ import contextvars
 import functools
 import os
 import threading
+import time
 from contextlib import contextmanager
 
 from core.costs import compute_cost
@@ -25,18 +26,21 @@ class BudgetReached(BaseException):
 
 
 class Tracker:
-    def __init__(self, limit_usd: float):
+    def __init__(self, limit_usd: float, seconds: float | None = None):
         self.limit_usd = limit_usd
         self.spent_usd = 0.0
         self.reached = False
+        self.seconds = seconds                                  # B-075: wall-clock budget; no new call starts after it
+        self.deadline = time.monotonic() + seconds if seconds else None
+        self.timed_out = False
 
 
 _tracker: contextvars.ContextVar[Tracker | None] = contextvars.ContextVar("fmea_spend_limit", default=None)
 
 
 @contextmanager
-def spend_limit(usd: float):
-    tracker = Tracker(usd)
+def spend_limit(usd: float, seconds: float | None = None):
+    tracker = Tracker(usd, seconds)
     token = _tracker.set(tracker)
     try:
         yield tracker
@@ -49,6 +53,10 @@ _lock = threading.Lock()      # the two remediation agents record from separate 
 
 def check_before_call() -> None:
     tracker = _tracker.get()
+    if tracker is not None and not tracker.reached and tracker.deadline is not None and time.monotonic() >= tracker.deadline:
+        tracker.reached = tracker.timed_out = True              # the call in flight finishes; none starts after the deadline
+    if tracker is not None and tracker.timed_out:
+        raise BudgetReached(f"The time budget of {tracker.seconds:.0f} seconds was reached.")
     if tracker is not None and tracker.reached:
         raise BudgetReached(f"The spend limit of ${tracker.limit_usd:.2f} was reached.")
 
