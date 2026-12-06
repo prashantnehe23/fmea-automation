@@ -1,11 +1,14 @@
 {
-  "version": "0.5.0",
+  "version": "0.6.0",
   "namespace": "urn:fmea:",
   "classes": [
     "Project", "Workspace", "Component", "CodeLocation", "TrustBoundary", "DataStore", "Secret",
     "Finding", "Chain", "Detection", "TelemetryEvent", "Incident", "Remediation", "Evidence",
-    "Algorithm", "CryptoAsset"
+    "Algorithm", "CryptoAsset", "ChainEdge"
   ],
+  "required": {
+    "ChainEdge": ["edgeFrom", "edgeTo", "hasEvidence", "confidence"]
+  },
   "datatypes": {
     "string": {"base": "string"},
     "integer": {"base": "integer"},
@@ -24,11 +27,10 @@
     "yes_no": {"adr": "ADR-038", "values": ["no", "yes"]},
     "standard_status": {"adr": "ADR-038", "values": ["PQC-native", "approved-classical", "deprecated", "legacy-classical", "transitional-hybrid"]},
     "precondition_effect": {
-      "provisional": true,
-      "adr": "ADR-037 (Draft)",
+      "adr": "ADR-037",
       "values": [
         "artifact-swapped", "code-exec-with-token", "evidence", "path-controlled", "proof-signed",
-        "release-published", "secret-disclosed", "trust_boundary"
+        "release-published", "secret-disclosed", "trust-boundary"
       ]
     }
   },
@@ -46,14 +48,19 @@
     "affects": {"domain": ["Finding"], "range": "Component"},
     "rootCauseDomain": {"domain": ["Finding"], "range": "vocab:root_cause_domain"},
     "lifecycleState": {"domain": ["Finding"], "range": "vocab:lifecycle_state"},
-    "severity": {"domain": ["Finding"], "range": "sod"},
-    "occurrence": {"domain": ["Finding"], "range": "sod"},
-    "detectability": {"domain": ["Finding"], "range": "sod"},
-    "precondition": {"domain": ["Finding"], "range": "vocab:precondition_effect", "provisional": true},
-    "effect": {"domain": ["Finding"], "range": "vocab:precondition_effect", "provisional": true},
-    "hasEvidence": {"domain": ["Finding", "Chain", "Detection"], "range": "Evidence"},
-    "confidence": {"domain": ["Chain", "Detection"], "range": "probability"},
+    "severity": {"domain": ["Finding", "Chain"], "range": "sod"},
+    "occurrence": {"domain": ["Finding", "Chain"], "range": "sod"},
+    "detectability": {"domain": ["Finding", "Chain"], "range": "sod"},
+    "precondition": {"domain": ["Finding"], "range": "vocab:precondition_effect"},
+    "effect": {"domain": ["Finding"], "range": "vocab:precondition_effect"},
+    "hasEvidence": {"domain": ["Finding", "Chain", "ChainEdge", "Detection"], "range": "Evidence"},
+    "confidence": {"domain": ["Chain", "ChainEdge", "Detection"], "range": "probability"},
     "hasStep": {"domain": ["Chain"], "range": "Finding"},
+    "hasEdge": {"domain": ["Chain"], "range": "ChainEdge"},
+    "edgeFrom": {"domain": ["ChainEdge"], "range": "Finding"},
+    "edgeTo": {"domain": ["ChainEdge"], "range": "Finding"},
+    "subsumes": {"domain": ["Chain"], "range": "Finding"},
+    "cutPoint": {"domain": ["Chain"], "range": "Finding"},
     "detects": {"domain": ["Detection"], "range": "Finding"},
     "remediates": {"domain": ["Remediation"], "range": "Finding"},
     "observedAt": {"domain": ["TelemetryEvent"], "range": "CodeLocation"},

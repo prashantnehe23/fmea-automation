@@ -2109,7 +2109,7 @@ Four clusters. Cluster D is new: the ontology and identity foundation from the 2
 
 **Acceptance criteria:**
 - [x] ADR-037 (revised) and ADR-040 accepted before implementation (engineer, 2026-12-05; ADR-037 decision 6 changed: synthetic fixtures now, real repositories with the B-046 baselines later)
-- [ ] Every edge/chain is a validated triple with confidence and file:line evidence stored (test)
+- [ ] Every edge/chain is a validated triple with confidence and file:line evidence stored (test) *(phase a, schema level, vocabulary 0.6.0: `tests/test_ontology.py` chain tests; storage by the linker in phase c)*
 - [ ] LLM output violating the schema is rejected and retried, never stored (negative test)
 - [ ] Turtle export of chains is byte-stable across identical rescans (test)
 - [ ] Each **synthetic** fixture repo reproduces its labelled findings with correct file:line evidence (tests); the advisory-labelled public repositories are evaluated later with the B-046 baselines

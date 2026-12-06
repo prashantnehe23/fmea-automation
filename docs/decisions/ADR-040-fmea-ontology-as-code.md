@@ -37,7 +37,7 @@ We have the same problem in miniature, and it will get worse with the live tier:
 ## Amendment made during implementation of B-087 part 1 (2026-12-05)
 - **URIs:** `fmea:<type>-<id>` in namespace `urn:fmea:` (no invented domain); the type is read from the URI, and finding URIs come only from `finding_uri(...)`, which uses B-031 identity until B-061 (part 2).
 - **Vocabulary files:** `docs/ontology/fmea.vocab.json` with `VERSIONS.lock` (`version sha256`, append-only); a test fails if the vocabulary, including resolved root-cause domains and lifecycle states, changes without a new lock line.
-- **Serializers hand-rolled** (no RDF library); the ADR-037 preconditions/effects vocabulary is marked provisional until ADR-037 is accepted. 
+- **Serializers hand-rolled** (no RDF library); the ADR-037 preconditions/effects vocabulary was provisional until ADR-037 was accepted (final in 0.6.0). 
 - **Decided 2026-12-05: `rdflib==7.6.0`, test-only (`requirements-dev.txt`, not shipped), engineer-approved.** Benefit: tests parse our Turtle and JSON-LD and check the graphs are isomorphic, which proves valid RDF rather than just deterministic text (it caught a decimal/double mismatch between the two formats). Trade-off: one more pinned dev dependency, audited by `pip-audit` in CI; nothing added to the product.
 
 ## Amendment made during implementation of B-087 part 2 (2026-12-05)
