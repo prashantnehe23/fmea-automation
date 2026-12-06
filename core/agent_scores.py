@@ -49,10 +49,17 @@ def record_scan(evaluation, verdicts) -> None:
         from core.providers import provider_for_model
         who = dict(run_id=state.run_id, job_id=state.job_id, workspace_id=state.workspace_id, model=state.model,
                    provider=provider_for_model(state.model), prompt_version=prompt_version())
-        rows = [row(e.agent, "rule", e.score, {"passed": bool(e.passed), "issues": len(e.issues), "warnings": len(e.warnings)}, **who)
-                for e in evaluation.agents]
-        rows += [row(v.agent, "judge", v.overall, {"reasoning_quality": v.reasoning_quality, "specificity": v.specificity,
-                                                   "calibration": v.calibration}, **who) for v in verdicts or []]
+        candidates = [(e.agent, "rule", e.score, {"passed": bool(e.passed), "issues": len(e.issues), "warnings": len(e.warnings)}) for e in evaluation.agents]
+        candidates += [(v.agent, "judge", v.overall, {"reasoning_quality": v.reasoning_quality, "specificity": v.specificity,
+                                                      "calibration": v.calibration}) for v in verdicts or []]
+        rows, rejected = [], 0
+        for agent, source, score, detail in candidates:                       # one refused score does not cost the scan its others
+            try:
+                rows.append(row(agent, source, score, detail, **who))
+            except ScoreRejected:
+                rejected += 1
+        if rejected:
+            trace.event("warning", stage="eval", reason="score_rejected", n=rejected)
         store.add_scores(rows)
     except Exception:
         _log.warning("agent scores not stored", exc_info=True)

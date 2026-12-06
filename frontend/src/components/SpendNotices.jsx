@@ -85,6 +85,7 @@ const WARNING_TEXT = {
   slower_than_baseline: 'it took far longer than usual',
   more_tokens_than_baseline: 'it used far more tokens than usual',
   count_far_from_history: 'it produced far more or fewer results than this project usually gets',
+  score_rejected: 'a quality score could not be stored',
 };
 
 /** B-072: notices from the stages of a scan. Never a failure: the scan carries on and completes. */
