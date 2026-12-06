@@ -3,6 +3,7 @@ api/routers/jobs.py — B-060 (ADR-042): scans as jobs.
 
 GET  /api/scans/{id}         — state, stage, cost and, once finished, the result
 GET  /api/scans/{id}/chains.ttl — the scan's exploit chains as Turtle (B-079)
+GET  /api/projects/{id}/scans/active — a project's queued and running scans, and its latest one if it failed or was cancelled (B-095)
 GET  /api/scans/{id}/events  — watch a job (replays what it has announced, then follows it); closing it stops nothing
 POST /api/scans/{id}/cancel  — ask a job to stop; no further model call starts
 POST /api/scans/{id}/resume  — run a failed or cancelled job again from the stages it finished (B-071, ADR-043)
@@ -99,6 +100,13 @@ def continue_job(scan_id: int, request: Request):
     from core import auth
     auth.record_event(getattr(request.state, "user", None), "scan_continued", f"scan {scan_id}: ${left:.2f} left of the ceiling")
     return {k: v for k, v in scan_jobs.view(scan_id).items() if k != "result"}
+
+
+@router.get("/api/projects/{project_id}/scans/active")
+def project_active_scans(project_id: int):
+    """B-095: the project's queued and running scans, and its latest scan if that one failed or was cancelled, so a reloaded page can find them."""
+    workspace_id = db.workspace_id_for_project(project_id)
+    return scan_jobs.active_for_project(workspace_id) if workspace_id else []
 
 
 @router.get("/api/projects/{project_id}/usage")

@@ -11,7 +11,7 @@ vi.mock('../api', async (importOriginal) => ({
   getScanJob: vi.fn(),
   cancelScan: vi.fn(),
   resumeScan: vi.fn(),
-  getUsage: vi.fn().mockResolvedValue({ running: null }),
+  getActiveScans: vi.fn().mockResolvedValue([]),
   getFindingChanges: vi.fn().mockResolvedValue(null),
 }));
 import * as api from '../api';
@@ -70,7 +70,7 @@ describe('The scan job strip, B-095', () => {
 });
 
 describe('Starting, cancelling and resuming a scan from the page, B-095', () => {
-  beforeEach(() => { vi.clearAllMocks(); api.getUsage.mockResolvedValue({ running: null }); api.previewGithubRepo.mockResolvedValue({ estimate: { exceeds_single_pass: false } }); });
+  beforeEach(() => { vi.clearAllMocks(); api.getActiveScans.mockResolvedValue([]); api.previewGithubRepo.mockResolvedValue({ estimate: { exceeds_single_pass: false } }); });
   afterEach(() => vi.restoreAllMocks());
 
   it('shows a queued scan as queued and a running scan with its current stage', async () => {
@@ -144,25 +144,58 @@ describe('Starting, cancelling and resuming a scan from the page, B-095', () => 
 });
 
 describe('Reloading the page during a scan, B-095', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); api.getActiveScans.mockResolvedValue([]); });
 
   it('reattaches to the project\'s running scan, shows its stage, and shows the result when it finishes', async () => {
-    api.getUsage.mockResolvedValue({ running: { job_id: 9, stage: 'actuary' } });
+    api.getActiveScans.mockResolvedValue([{ id: 9, state: 'running', stage: 'actuary' }]);
     const s = feed();
     api.watchScan.mockImplementation(() => s.gen());
     page();
     await waitFor(() => expect(api.watchScan).toHaveBeenCalledWith(9));
     expect(await screen.findByRole('status', { name: 'Scan job' })).toHaveTextContent('Running: Risk scoring');
+    expect(api.getActiveScans).toHaveBeenCalledWith('p1');
     await act(async () => { s.push({ stage: 'complete', scan_id: 9, result: RESULT }); s.end(); });
     await waitFor(() => expect(screen.queryByRole('status', { name: 'Scan job' })).not.toBeInTheDocument());
     expect(screen.getByText(/Fresh analysis via LLM/)).toBeInTheDocument();
   });
 
-  it('does nothing when no scan is running', async () => {
-    api.getUsage.mockResolvedValue({ running: null });
+  it('shows a queued scan as queued after a reload and follows it until it runs', async () => {
+    api.getActiveScans.mockResolvedValue([{ id: 11, state: 'queued', stage: '' }]);
+    const s = feed();
+    api.watchScan.mockImplementation(() => s.gen());
     page();
-    await waitFor(() => expect(api.getUsage).toHaveBeenCalledWith('p1'));
+    expect(await screen.findByRole('status', { name: 'Scan job' })).toHaveTextContent('Queued');
+    await waitFor(() => expect(api.watchScan).toHaveBeenCalledWith(11));
+    await act(async () => s.push({ stage: 'saboteur', status: 'running' }));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Scan job' })).toHaveTextContent('Running: Scenario brainstorm'));
+    await act(async () => s.end());
+  });
+
+  it('offers Resume for the latest scan when it was cancelled and can be resumed, and not when it cannot', async () => {
+    api.getActiveScans.mockResolvedValue([{ id: 12, state: 'cancelled', stage: 'sre', resumable: true }]);
+    api.resumeScan.mockResolvedValue({ id: 12 });
+    const s = feed();
+    api.watchScan.mockImplementation(() => s.gen());
+    page();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Resume from the finished stages/ }));
+    expect(api.resumeScan).toHaveBeenCalledWith(12);
+    await act(async () => { s.push({ stage: 'complete', scan_id: 12, result: RESULT }); s.end(); });
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Scan job' })).not.toBeInTheDocument());
+  });
+
+  it('says a failed scan did not finish and offers no Resume when nothing can be resumed', async () => {
+    api.getActiveScans.mockResolvedValue([{ id: 13, state: 'failed', stage: '', resumable: false }]);
+    page();
+    expect(await screen.findByRole('status', { name: 'Scan job' })).toHaveTextContent('This scan did not finish.');
+    expect(screen.queryByRole('button', { name: /Resume/ })).not.toBeInTheDocument();
+  });
+
+  it('does nothing when the project has no scan to find', async () => {
+    page();
+    await waitFor(() => expect(api.getActiveScans).toHaveBeenCalledWith('p1'));
     expect(api.watchScan).not.toHaveBeenCalled();
+    expect(screen.queryByRole('status', { name: 'Scan job' })).not.toBeInTheDocument();
   });
 });
 

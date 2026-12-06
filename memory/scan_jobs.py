@@ -254,3 +254,17 @@ def running_for_workspace(workspace_id: int) -> dict | None:
         finally:
             conn.close()
     return dict(row) if row else None
+
+
+def project_jobs(workspace_id: int) -> tuple[list[dict], dict | None]:
+    """(queued and running jobs, newest first and at most 10; the newest job of all) of a project, pull-request checks left out. B-095."""
+    with db._lock:
+        conn = _connect()
+        try:
+            live = conn.execute("SELECT id, state, stage FROM scan_jobs WHERE workspace_id=? AND kind<>'pr_check' AND state IN ('queued','running')"
+                                " ORDER BY id DESC LIMIT 10", (workspace_id,)).fetchall()
+            newest = conn.execute("SELECT id, state, stage FROM scan_jobs WHERE workspace_id=? AND kind<>'pr_check' ORDER BY id DESC LIMIT 1",
+                                  (workspace_id,)).fetchone()
+        finally:
+            conn.close()
+    return [dict(r) for r in live], (dict(newest) if newest else None)

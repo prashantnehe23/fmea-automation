@@ -25,7 +25,7 @@ import FindingChanges from '../components/FindingChanges';
 import KpiRow from '../components/KpiRow';
 import { SCOPE_LABEL, ALL_RISKS } from '../data';
 import { filterRisks, getSelectionLabel, aggregateBy } from '../helpers';
-import { streamGithubScan, streamScan, STAGE_LABELS, deleteWorkspaceScenarios, previewGithubRepo, continueScan, watchScan, getScanJob, cancelScan, resumeScan, getUsage, EstimateRequired } from '../api';
+import { streamGithubScan, streamScan, STAGE_LABELS, deleteWorkspaceScenarios, previewGithubRepo, continueScan, watchScan, getScanJob, cancelScan, resumeScan, getActiveScans, EstimateRequired } from '../api';
 import { BudgetWarning, EstimateConfirm, StageWarnings } from '../components/SpendNotices';
 
 // ── Stage order constants ─────────────────────────────────────────────────────
@@ -706,19 +706,24 @@ export default function ScanPage({
     await followJob(job.id, order);
   };
 
-  // B-095: after a reload, a scan that is still running for this project is picked up again
+  // B-095: after a reload, the project's running or queued scan is picked up again, and a scan that failed or was cancelled is offered for resume
   useEffect(() => {
     if (!project?.id || scanning) return undefined;
     let live = true;
-    getUsage(project.id).then(usage => {
-      const running = usage?.running;
-      if (!live || !running) return;
-      jobIdRef.current = running.job_id;
-      setJobId(running.job_id);
-      setJob({ id: running.job_id, phase: 'running', stage: running.stage });
-      startFollowing(GITHUB_STAGES);
-      setStageOrder(GITHUB_STAGES);
-      followJob(running.job_id, GITHUB_STAGES);
+    getActiveScans(project.id).then(jobs => {
+      if (!live || !Array.isArray(jobs)) return;
+      const active = jobs.find(j => j.state === 'running') ?? jobs.find(j => j.state === 'queued');
+      const stopped = jobs.find(j => j.state === 'failed' || j.state === 'cancelled');
+      const found = active ?? stopped;
+      if (!found) return;
+      jobIdRef.current = found.id;
+      setJobId(found.id);
+      setJob({ id: found.id, phase: found.state, stage: found.stage || undefined, resumable: found.resumable });
+      if (active) {
+        startFollowing(GITHUB_STAGES);
+        setStageOrder(GITHUB_STAGES);
+        followJob(active.id, GITHUB_STAGES);
+      }
     }).catch(() => {});
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

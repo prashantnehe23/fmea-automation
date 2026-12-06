@@ -192,6 +192,12 @@ export async function continueScan(scanId) {
   return res.json();
 }
 
+/** B-095: a project's queued and running scans, and its latest one if that failed or was cancelled: [{id, state, stage, resumable?}]. */
+export async function getActiveScans(projectId) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/scans/active`);
+  return _json(res, `Could not read the project's scans (HTTP ${res.status}).`);
+}
+
 /** B-095: the job's state, stage and whether it can be resumed (GET /api/scans/{id}, without its result). */
 export async function getScanJob(scanId) {
   const res = await apiFetch(`${BASE}/api/scans/${scanId}`);
