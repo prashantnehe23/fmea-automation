@@ -414,6 +414,7 @@ function Workspace({ user, status, onLogout }) {
             settingsOpen={settingsOpen}
             onOpenSettings={() => setSettingsOpen(true)}
             canDecideFindings={['admin', 'security_engineer'].includes(user.role)}
+            currentUser={user}
             hierarchy={hierarchy}
             scanHistory={scanHistory}
             liveRisks={liveRisks}

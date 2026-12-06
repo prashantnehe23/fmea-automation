@@ -20,6 +20,7 @@ import ScopeHeader from '../components/ScopeHeader';
 import PartialNotice, { isPartial } from '../components/PartialNotice';
 import ChainDiagram from '../components/ChainDiagram';
 import ScanJobStrip from '../components/ScanJobStrip';
+import MembersPanel from '../components/MembersPanel';
 import KeyStatus from '../components/KeyStatus';
 import FindingChanges from '../components/FindingChanges';
 import KpiRow from '../components/KpiRow';
@@ -393,6 +394,7 @@ export default function ScanPage({
   settingsOpen,
   onOpenSettings,
   canDecideFindings,
+  currentUser,
 }) {
   const [scanning,      setScan]         = useState(false);
   const [stages,        setStages]       = useState([]);
@@ -1048,6 +1050,9 @@ export default function ScanPage({
             )}
           </div>
         )}
+
+        {/* ── Who belongs to the project (B-096) ──────────────────── */}
+        {project?.id && currentUser && <MembersPanel projectId={project.id} currentUser={currentUser} />}
       </div>
 
       {/* ── File selection panel (right rail) ─────────────────────────────── */}

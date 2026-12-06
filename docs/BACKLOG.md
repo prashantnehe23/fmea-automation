@@ -699,16 +699,20 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 ---
 
-### B-096 · Project Membership Screen `[ ]` APPROVED 2026-12-05 — P2 (after both lanes) — *follow-up from B-064*
+### B-096 · Project Membership Screen `[x]` DONE 2026-12-06 — P2 (after both lanes) — *follow-up from B-064*
 
 **Why:** B-064 adds project membership and its API (`/api/projects/{id}/members`) but no screen, so admins and project owners would manage members through the API alone.
 
-**Scope:** a members panel on the project page: list members with their project role, add a user, change a role, remove a member. Only admins and project owners see the controls. Uses the B-064 API only; no backend change.
+**Scope:** a members panel on the project page: list members with their project role, add a user, change a role, remove a member. Only admins and project owners see the controls. Uses the B-064 API; one read route is added (decided below).
+
+**Decided 2026-12-06 (engineer):** an owner user search, because `GET /api/users` is administrator-only and an owner could not find a user to add. `GET /api/projects/{id}/member-candidates?q=`: read permission, scope `project_id` (non-member 404), then only a project owner or an administrator; username prefix search, at least 2 characters, at most 10 results, and only `id`, `username` and `display_name` (no email, no roles). Not an architecture or technology change, so no ADR.
 
 **Acceptance criteria:**
-- [ ] An owner or admin sees the members with their roles and can add, change and remove one (test)
-- [ ] A member or viewer sees no controls (test)
-- [ ] A refused change shows the API's plain message (test)
+- [x] An owner or admin sees the members with their roles and can add, change and remove one (test) *(`frontend/src/__tests__/MembersPanel.test.jsx`)*
+- [x] A member or viewer sees no controls (test) *(MembersPanel.test.jsx)*
+- [x] A refused change shows the API's plain message (test) *(MembersPanel.test.jsx)*
+- [x] The member-candidates route lets an owner or administrator find users by username prefix and returns exactly `id`, `username` and `display_name`, at most 10, for a query of at least 2 characters (test) *(`tests/test_b096_member_candidates.py`)*
+- [x] A member who is not an owner is refused (403), a non-member gets 404, no sign-in 401 and a CI token 403 on it; it is in POLICY and PROJECT_SCOPE (test) *(same file)*
 
 ### B-095 · Scan Queue, Running Scans and Cancel in the UI `[x]` DONE 2026-12-06 — P2 (after both lanes) — *follow-up from B-060*
 

@@ -669,6 +669,34 @@ export async function updateProject(projectId, patch) {
   return res.json();
 }
 
+/** B-096: the project's members with their project roles: [{user_id, username, display_name, role, ...}]. */
+export async function listMembers(projectId) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/members`);
+  return _json(res, `Could not read the project's members (HTTP ${res.status}).`);
+}
+
+/** B-096: add a user to the project or change their role (owners and administrators). The refusal's plain message is thrown. */
+export async function putMember(projectId, userId, role) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/members/${userId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role }),
+  });
+  return _json(res, `Could not change the member (HTTP ${res.status}).`);
+}
+
+/** B-096: remove a user from the project (owners and administrators). */
+export async function deleteMember(projectId, userId) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/members/${userId}`, { method: 'DELETE' });
+  return _json(res, `Could not remove the member (HTTP ${res.status}).`);
+}
+
+/** B-096: users whose username starts with q (at least 2 characters): [{id, username, display_name}], for an owner or administrator. */
+export async function searchMemberCandidates(projectId, q) {
+  const res = await apiFetch(`${BASE}/api/projects/${projectId}/member-candidates?q=${encodeURIComponent(q)}`);
+  return _json(res, `Could not search for users (HTTP ${res.status}).`);
+}
+
 /** DELETE /api/projects/{id} — delete project. */
 export async function deleteProject(projectId) {
   const res = await apiFetch(`${BASE}/api/projects/${projectId}`, { method: 'DELETE' });

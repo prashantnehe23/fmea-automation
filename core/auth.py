@@ -82,6 +82,15 @@ def list_users() -> list[dict]:
     return [_public(r) for r in _query("SELECT * FROM users ORDER BY id")]
 
 
+def search_users(prefix: str, limit: int) -> list[dict]:
+    """Active accounts whose username starts with *prefix* (case-insensitive; % and _ match themselves), by username, as id, username and
+    display name only. B-096: what a project owner may see of the user directory."""
+    like = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return [{"id": r["id"], "username": r["username"], "display_name": r["display_name"]} for r in _query(
+        "SELECT id, username, display_name FROM users WHERE disabled=0 AND username LIKE ? ESCAPE '\\' ORDER BY username COLLATE NOCASE LIMIT ?",
+        (like, limit))]
+
+
 def get_user(user_id: int) -> dict | None:
     rows = _query("SELECT * FROM users WHERE id=?", (user_id,))
     return _public(rows[0]) if rows else None

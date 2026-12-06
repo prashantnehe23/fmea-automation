@@ -2,6 +2,7 @@
 api/routers/members.py — B-064 (ADR-027 amendment): who belongs to a project.
 
 GET    /api/projects/{id}/members             — the project's members (any member)
+GET    /api/projects/{id}/member-candidates?q= — look users up by username prefix to add them (project owners and administrators)
 PUT    /api/projects/{id}/members/{user_id}   — add a user or change their role (project owners and administrators)
 DELETE /api/projects/{id}/members/{user_id}   — remove a user (project owners and administrators)
 """
@@ -36,6 +37,19 @@ def _guard_last_owner(request: Request, project_id: int, user_id: int, becomes_o
 @router.get("/api/projects/{project_id}/members")
 def list_members(project_id: int):
     return pm.list_members(project_id)
+
+
+CANDIDATE_MIN_QUERY, CANDIDATE_LIMIT = 2, 10
+
+
+@router.get("/api/projects/{project_id}/member-candidates")
+def member_candidates(project_id: int, request: Request, q: str = ""):
+    """B-096: users an owner may add, found by username prefix: id, username and display name only, at most 10."""
+    access.check_project(request.state.user, project_id, "manage")
+    q = q.strip()
+    if len(q) < CANDIDATE_MIN_QUERY:
+        raise HTTPException(422, f"Type at least {CANDIDATE_MIN_QUERY} characters to search for a user.")
+    return auth.search_users(q, CANDIDATE_LIMIT)
 
 
 @router.put("/api/projects/{project_id}/members/{user_id}")

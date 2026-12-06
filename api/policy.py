@@ -108,6 +108,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/import/sarif"): "scan",
     ("GET", "/api/projects/{project_id}/sarif"): "read",
     ("GET", "/api/projects/{project_id}/members"): "read",
+    ("GET", "/api/projects/{project_id}/member-candidates"): "read",        # B-096: the handler requires a project owner (or administrator)
     ("PUT", "/api/projects/{project_id}/members/{user_id}"): "read",        # B-064: the handler requires a project owner (or administrator)
     ("DELETE", "/api/projects/{project_id}/members/{user_id}"): "read",
     ("POST", "/api/pr-check"): "pr_check",
@@ -212,6 +213,7 @@ PROJECT_SCOPE: dict[tuple[str, str], str] = {
     ("POST", "/api/import/sarif"): "workspace_id",
     ("GET", "/api/projects/{project_id}/sarif"): "project_id",
     ("GET", "/api/projects/{project_id}/members"): "project_id",
+    ("GET", "/api/projects/{project_id}/member-candidates"): "project_id",
     ("PUT", "/api/projects/{project_id}/members/{user_id}"): "project_id",
     ("DELETE", "/api/projects/{project_id}/members/{user_id}"): "project_id",
     ("POST", "/api/pr-check"): "body:repo",
