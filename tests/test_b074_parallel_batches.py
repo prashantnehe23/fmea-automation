@@ -35,18 +35,32 @@ def use_client(monkeypatch, client):
 
 
 def test_five_batches_take_no_more_than_1_3_times_the_slowest(monkeypatch):
+    """Structural, not a timer: every call waits at a barrier for the other four, so the stage can finish only if all five
+    batches are in flight together, which is a stage time of one batch (1.0x), well inside 1.3x. One thread at a time would
+    time out at the barrier."""
     monkeypatch.setenv("FMEA_BATCH_CONCURRENCY", "5")
-    use_client(monkeypatch, FakeClient(delay=0.4))
+    gate = threading.Barrier(5, timeout=10)
+    client = FakeClient(delay=0.05)
+    inner = client.chat.completions.create
+    def meets_the_others(**kw):
+        gate.wait()                                        # BrokenBarrierError unless the five calls are in the air at once
+        return inner(**kw)
+    client.chat.completions.create = meets_the_others
+    use_client(monkeypatch, client)
     started = time.monotonic()
-    parallel.ordered_map(lambda i: llm.call_llm(f"batch prompt number {i}"), range(5))
-    parallel_s = time.monotonic() - started
-    monkeypatch.setenv("FMEA_BATCH_CONCURRENCY", "1")
-    started = time.monotonic()
-    parallel.ordered_map(lambda i: llm.call_llm(f"batch prompt number {i}"), range(5))
-    sequential_s = time.monotonic() - started
-    print(f"B-074 measured: 5 batches x 0.4 s, sequential {sequential_s:.2f} s, parallel {parallel_s:.2f} s, "
-          f"speed-up {sequential_s / parallel_s:.1f}x")
-    assert parallel_s <= 0.4 * 1.3 and sequential_s >= 0.4 * 5
+    out = parallel.ordered_map(lambda i: llm.call_llm(f"batch prompt number {i}"), range(5))
+    assert len(out) == 5 and gate.n_waiting == 0 and not gate.broken
+    assert time.monotonic() - started < 5                  # sanity only: nothing tight on wall time
+
+
+def test_with_fewer_threads_than_batches_the_barrier_proves_the_limit_matters(monkeypatch):
+    monkeypatch.setenv("FMEA_BATCH_CONCURRENCY", "2")
+    gate = threading.Barrier(5, timeout=0.3)
+    client = FakeClient()
+    client.chat.completions.create = lambda **kw: gate.wait()
+    use_client(monkeypatch, client)
+    with pytest.raises(threading.BrokenBarrierError):
+        parallel.ordered_map(lambda i: llm.call_llm(f"batch prompt number {i}", ), range(5))
 
 
 def test_default_limit_is_three_and_can_be_set(monkeypatch):

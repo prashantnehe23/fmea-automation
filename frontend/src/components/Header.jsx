@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { PERSONAS, PROCESS_STEPS, NAV_GROUPS } from '../data';
 import { selectable, allowsAllComponents } from '../selection';
+import { UsageMeter } from './SpendNotices';
 import { getModels, setActiveModel, getProviders, setProviderKey, deleteProviderKey, setProviderEndpoint, addCustomModel, getReasoning, setReasoning, verifyProviderKey,
   listRepoCredentials, saveRepoCredential, deleteRepoCredential } from '../api';
 
@@ -163,6 +164,7 @@ export default function Header({ persona, step, sel, hierarchy = [], components 
 
       {/* Right — persona label + actions */}
       <div className="flex items-center gap-1.5 flex-shrink-0 relative">
+        {project && <div className="mr-2"><UsageMeter projectId={project.id} /></div>}   {/* B-097: spend against the limits */}
         <span className="text-xs text-gray-400 font-medium mr-1">{current.icon} {current.label}</span>
         <button
           title="Ask about the results"

@@ -230,6 +230,7 @@ def github_client(monkeypatch, file_count, size):
     monkeypatch.setattr(gh, "fetch_contents", lambda ref, paths: ({p: "x = 1\n" + "# filler\n" * (size // 9) for p in paths}, {}))
     captured = {}
     monkeypatch.setattr(gh, "run_fmea", lambda code, **kw: captured.update(kw, code=code) or {"failures": [], "risks": []})
+    monkeypatch.setattr("core.predict.CONFIRM_ABOVE", 1e9)       # B-097: these tests are about batching; confirmation has its own tests
     return TestClient(app, headers={"X-Requested-With": "fmea"}), captured
 
 

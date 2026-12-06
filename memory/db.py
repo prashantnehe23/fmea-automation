@@ -423,6 +423,12 @@ def _migrate_6_scan_checkpoints(conn: sqlite3.Connection) -> None:
     )""")
 
 
+def _migrate_7_budget_warnings_and_estimate(conn: sqlite3.Connection) -> None:
+    """B-097 (ADR-044): the warnings a job announced and the raw estimate it started with (the calibration of later estimates)."""
+    conn.execute("ALTER TABLE scan_jobs ADD COLUMN budget_warnings TEXT")
+    conn.execute("ALTER TABLE scan_jobs ADD COLUMN estimate_usd REAL")
+
+
 MIGRATIONS = [
     migrations.Migration(1, "baseline schema", _migrate_1_baseline, atomic=False),     # manages its own transaction (the scenarios rebuild)
     migrations.Migration(2, "scan_jobs and spend_log tables", _migrate_2_job_and_spend_tables),
@@ -430,6 +436,7 @@ MIGRATIONS = [
     migrations.Migration(4, "inventory_entries and inventory_rejections", _migrate_4_inventory_tables),
     migrations.Migration(5, "project membership, workspace-to-project link, token repository lists", _migrate_5_project_membership),
     migrations.Migration(6, "scan_checkpoints and the job's attempt, resumed_from_stage and run_json", _migrate_6_scan_checkpoints),
+    migrations.Migration(7, "scan_jobs.budget_warnings and estimate_usd", _migrate_7_budget_warnings_and_estimate),
 ]
 
 

@@ -5,6 +5,8 @@ GET  /api/scans/{id}         — state, stage, cost and, once finished, the resu
 GET  /api/scans/{id}/events  — watch a job (replays what it has announced, then follows it); closing it stops nothing
 POST /api/scans/{id}/cancel  — ask a job to stop; no further model call starts
 POST /api/scans/{id}/resume  — run a failed or cancelled job again from the stages it finished (B-071, ADR-043)
+POST /api/scans/{id}/continue — carry on a scan the spend ceiling stopped, within what is left of the ceiling (B-097, ADR-044)
+GET  /api/projects/{id}/usage — today's spend against the day ceiling, and the running scan against the scan ceiling (B-097)
 """
 
 from fastapi import APIRouter, HTTPException, Request
@@ -12,7 +14,10 @@ from fastapi.responses import StreamingResponse
 
 from api import scan_body
 from api.sse import stream_job
+import memory.db as db
 from core import budget, scan_jobs
+from memory import scan_jobs as job_store
+from memory import spend_log
 
 router = APIRouter(tags=["jobs"])
 
@@ -57,3 +62,40 @@ def resume_job(scan_id: int, request: Request):
     except scan_jobs.QueueFull as exc:
         raise HTTPException(429, str(exc))
     return {k: v for k, v in scan_jobs.view(scan_id).items() if k != "result"}
+
+
+@router.post("/api/scans/{scan_id}/continue")
+def continue_job(scan_id: int, request: Request):
+    job = _visible_job(request, scan_id)
+    left = budget.default_ceiling("scan") - float(job["cost_usd"] or 0)         # the ceiling is per scan: what it already spent counts
+    if left <= 0:
+        raise HTTPException(409, "This scan has used the spend limit for one scan"
+                            + (" on the platform's model key and cannot continue." if budget.key_owner() == "platform"
+                               else ". Ask an administrator to raise the limit in Settings, then continue it."))
+    if job["workspace_id"]:
+        try:
+            budget.day_allowance(job["workspace_id"])
+        except budget.DailyLimitReached as exc:
+            raise HTTPException(429, str(exc))
+    try:
+        scan_jobs.resume(scan_id, scan_body.make, continuing=True, spec_update={"max_spend_usd": left})
+    except scan_jobs.ResumeRefused as exc:
+        raise HTTPException(409, str(exc))
+    except scan_jobs.QueueFull as exc:
+        raise HTTPException(429, str(exc))
+    from core import auth
+    auth.record_event(getattr(request.state, "user", None), "scan_continued", f"scan {scan_id}: ${left:.2f} left of the ceiling")
+    return {k: v for k, v in scan_jobs.view(scan_id).items() if k != "result"}
+
+
+@router.get("/api/projects/{project_id}/usage")
+def project_usage(project_id: int):
+    """What the meter shows: the project's spend today against the day ceiling, and its running scan against the scan ceiling."""
+    workspace_id = db.workspace_id_for_project(project_id)
+    day_ceiling, scan_ceiling = budget.effective_limit("day"), budget.effective_limit("scan")
+    spent = spend_log.spend_today(workspace_id) if workspace_id else 0.0
+    running = job_store.running_for_workspace(workspace_id) if workspace_id else None
+    return {"key_owner": budget.key_owner(), "warn_at": list(budget.THRESHOLDS),
+            "day": {"spent_usd": spent, "ceiling_usd": day_ceiling, "percent": round(spent / day_ceiling * 100, 1)},
+            "running": None if running is None else {"job_id": running["id"], "stage": running["stage"], "spent_usd": running["cost_usd"],
+                                                     "ceiling_usd": scan_ceiling, "percent": round(running["cost_usd"] / scan_ceiling * 100, 1)}}
