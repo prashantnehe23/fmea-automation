@@ -17,6 +17,8 @@ from workflows.fmea_pipeline import AGENT_CHUNK, MAX_REMEDIATION_PLANS
 
 CALLS_PER_BATCH = 4
 SHARED_CALLS = 4                    # actuary, root cause, validator, judge
+LINKER_CHUNK = 60                   # B-079: one linker call per this many findings
+LINKER_TOKENS_PER_FINDING = 150
 REMEDIATION_CALLS_PER_FINDING = 2   # corrective and preventive agents (B-030)
 FINDINGS_PER_BATCH = 7
 TOKENS_PER_BYTE = 0.25          # about four characters per token
@@ -26,13 +28,18 @@ REMEDIATION_PROMPT_TOKENS = 2500
 COMPLETION_TOKENS_PER_CALL = 1500
 
 
+def linker_calls(findings: int) -> int:
+    return math.ceil(findings / LINKER_CHUNK)
+
+
 def _tokens(batch_bytes: list[int], findings: int) -> tuple[int, int, int]:
     if not batch_bytes:
         return 0, 0, 0
     shared = SHARED_CALLS * max(1, math.ceil(findings / AGENT_CHUNK))        # actuary and validator run in chunks
-    calls = CALLS_PER_BATCH * len(batch_bytes) + shared + findings * REMEDIATION_CALLS_PER_FINDING
+    calls = CALLS_PER_BATCH * len(batch_bytes) + shared + findings * REMEDIATION_CALLS_PER_FINDING + linker_calls(findings)
     prompt = sum(CALLS_PER_BATCH * (int(size * TOKENS_PER_BYTE) + OVERHEAD_TOKENS) for size in batch_bytes)
     prompt += shared * SHARED_PROMPT_TOKENS + findings * REMEDIATION_CALLS_PER_FINDING * REMEDIATION_PROMPT_TOKENS
+    prompt += linker_calls(findings) * OVERHEAD_TOKENS + findings * LINKER_TOKENS_PER_FINDING
     return calls, prompt, calls * COMPLETION_TOKENS_PER_CALL
 
 

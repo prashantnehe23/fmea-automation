@@ -13,12 +13,12 @@ from agents.scenario_linkage import run_scenario_linkage
 from agents.sre_agent import run_sre_agent
 from agents.surveyor import run_surveyor
 from agents.validator import run_validator
-from core import budget, checkpoints, crypto_scan, crypto_stage, parallel, partial_result
+from core import budget, chain_linker, checkpoints, crypto_scan, crypto_stage, parallel, partial_result
 from core.job_context import ScanCommitError
 from core.partial_result import ScanProgress
 from core.line_numbers import number_lines
 from core.batch_merge import merge_contexts, merge_failures, merge_linkage
-from core.llm import get_call_count, get_model_name, get_salvage_count, reset_call_count
+from core.llm import call_llm, get_call_count, get_model_name, get_salvage_count, reset_call_count
 from core.providers import provider_for_model
 from core.findings import ensure_finding_ids, finding_identity, match_finding_ids
 from core.models import ControlAssessment, FailureMode, RemediationPlan, RiskScore, RootCause, ScenarioLinkageReport, SystemContext, ValidationResult
@@ -105,6 +105,19 @@ def _has_pending_imports(workspace) -> bool:
         return False
     wid = _db.find_workspace_id(workspace.customer, workspace.project)
     return bool(wid and _db.pending_imported_findings(wid))
+
+
+def _link_findings(failures, risks, code: str) -> tuple[dict, dict]:
+    """The linker stage's work (B-079). Chains are advisory: an ordinary failure leaves the scan whole with chains marked failed;
+    a spend stop, a cancel or a provider block (BaseException) is not caught here."""
+    from core.chat import split_code_blob
+    try:
+        return chain_linker.link(chain_linker.nodes_from(failures, risks), split_code_blob(code),
+                                 lambda prompt, max_tokens: call_llm(prompt, max_tokens=max_tokens),
+                                 unit=lambda key, compute: checkpoints.resumable("linker", key, compute, chain_linker.TAG_TYPE))
+    except Exception:
+        logging.getLogger(__name__).warning("linker stage failed", exc_info=True)
+        return chain_linker.empty("failed")
 
 
 @budget.guarded("scan")      # B-063: no scan runs without a spend ceiling (the pull-request check sets its own)
@@ -433,6 +446,12 @@ def _run_fmea(
                 [validations[k] for k in sorted(top)], [remediations[k] for k in sorted(top)])), list[JudgeVerdict])
     progress.record(judge_verdicts=judge_verdicts)
 
+    # ── Exploit chains (B-079, ADR-037): one model call per chunk of findings tags them, the rest is deterministic ──────────
+    progress.enter("linker")
+    with agent_span("linker"):
+        chains, chains_stats = _link_findings(failures, risks, code)
+    progress.record(chains=chains, chains_stats=chains_stats)
+
     # ── Eval persistence + drift detection ────────────────────────────────────
     drift_alerts = []
     if persist:
@@ -513,6 +532,8 @@ def _run_fmea(
         "scope": scope,                    # B-033: what was examined and what was not
         "batches": len(parts),             # B-028 phase 0: passes over the code
         "discovery": discovery_report,     # B-028 phase B: how the findings were found, what was verified, what was not hunted
+        "chains": chains,                  # B-079: exploit chains over the findings, stored with the scan result and snapshot (ADR-037)
+        "chains_stats": chains_stats,      # B-079: candidate pairs considered, matched, rejected by the verifier, by the caps, answers rejected
         "crypto_inventory": crypto_scan.scan_for_pipeline(code, scope, workspace_id, persist, crypto_extra),   # B-080 phase 1: deterministic, no model
         "model_replies_cut": get_salvage_count(),   # B-046: model answers used only in part; findings after the break were lost
         "model": get_model_name(),         # B-040: the model that produced this result (never switched silently)

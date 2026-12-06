@@ -32,3 +32,17 @@ Full suite 1413 passed (8 new; all 8 failed before). pip-audit on requirements.t
 | Caps (degree 25, path 4), scoring, cut point | `test_node_degree_is_capped_at_25`, `test_a_chain_is_never_longer_than_four_findings_and_the_cut_is_counted`, `test_chain_occurrence_is_the_product_rounded_and_never_below_one`, `test_the_cut_point_is_the_finding_on_most_chains` |
 | Determinism; findings framed as data | `test_the_triples_are_sorted_and_identical_across_runs`, `test_the_prompt_frames_findings_as_data_and_asks_for_the_vocabulary_only`, `test_instructions_inside_a_finding_title_stay_inside_the_data_block` |
 Negative controls (module broken on purpose, tests failed): evidence check removed 11 failed, cycle check removed 3, min instead of product 4, no retry 7. Cost in the fixtures: one model call per chunk (1 per fixture), 2 when the first answer is invalid. Occurrence by the product shrinks long chains (four findings with occurrence 8, 8, 7, 9 give 4). Unverified: the stage in the pipeline, spend ceiling and cancel (c2), Turtle export, diagram and remediator (d).
+
+## Phase (c2): the linker stage in the pipeline
+| Criterion | Evidence |
+|---|---|
+| Stored validated triples in the scan result; counters in `chains_stats` | `test_the_scan_result_carries_chains_and_their_counters`, `test_the_chain_uses_the_scored_severity_occurrence_and_detection`, `test_the_result_serialises_with_its_chains` |
+| Stage order, progress announcement, `stages_not_run` | `test_the_stage_sits_between_the_judge_and_the_registry`, `test_a_spend_stop_when_the_stage_starts_is_a_partial_result_that_starts_at_the_linker`, `test_a_stop_after_the_stage_keeps_the_chains` |
+| Spend ceiling and cancel inside the model call | `test_a_spend_stop_inside_the_model_call_is_the_same_partial_result`, `test_a_cancel_inside_the_model_call_cancels_the_scan` |
+| Degrade on an ordinary failure; invalid answers | `test_an_ordinary_failure_of_the_call_degrades_and_the_scan_completes`, `test_an_invalid_answer_twice_is_a_partial_chains_result_not_a_failed_scan` |
+| Checkpoint (B-071): a resumed scan does not repeat the call | `test_a_resumed_scan_does_not_repeat_the_linker_call` (key `chunk:<ids>:<prompt version>`) |
+| Estimate | `test_the_estimate_counts_one_linker_call_per_sixty_findings` |
+| Front end names the stage | vitest `PartialScan.test.jsx` ("Exploit chains") |
+Negative controls: no checkpoint wrapper, 1 failed; a degrade handler that catches nothing, 1 failed. A defect found while writing this: my helper was first inserted between `@budget.guarded("scan")` and `run_fmea`, which removed the ceiling from scans; `test_every_model_calling_entry_point_runs_under_a_ceiling` caught it. Full suite 1493 passed; vitest PartialScan 4 passed.
+Behaviour notes: fewer than two scored findings make no model call (`status` "none"); an ordinary failure gives `status` "failed" with no detail in the result (it is logged); a spend stop before the stage ends the scan as a partial result without `chains`. Cost: one model call per chunk of at most 60 findings (the estimate counts it), plus one retry only when the first answer is invalid. No migration; stored tags of an earlier run are ignored for finding ids the scan does not have.
+Unverified: a real-model run of the tagging prompt (needs a key and the B-046 baselines; the fixtures use a scripted model), Turtle export, diagram, remediator ranking (phase d).
