@@ -101,6 +101,10 @@ Two delivery threads run at once, one item at a time per lane: reliability (lane
 | R8 | B-071 | Stage checkpoints and resume | yes | B-060, B-074 | M |
 | R9 | B-097 — *added 2026-12-06, engineer-approved P1* | Spend limits by key owner, warnings, pre-scan prediction, continue budget-stopped scans | **yes** (ADR-044) | B-063, B-071 | M-L |
 | R10 | B-075 | Pull-request fast path (moved after B-097, 2026-12-06) | no | B-060, B-074 | M |
+| R11 | B-098 phase 1 with B-072 — *added 2026-12-06, engineer-approved P1* | Agent decision trace; B-072's in-run checks come from the same record | **yes** (ADR-045) | B-060, B-071, B-073 | M |
+| R12 | B-098 phase 2 | Persisted per-agent scores and the fixture eval runner (replay, and live under a spend ceiling); includes lane N's synthetic fixtures | no | R11, B-097 | M |
+| R13 | B-068 | Outcome signal and triage-acceptance metric (ADR first), attributed per agent through the trace | **yes** | R11 | M |
+| R14 | B-098 phase 3 with B-067 | Agent performance view and the operations page | no | R12, R13 | M |
 
 B-068's triage-acceptance metric (P1 for pilots) goes in after R5 once a pilot date is set.
 
@@ -665,6 +669,33 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 
 **Built (2026-12-06):** see ADR-044 "As built". `core/budget.py` (key owner, hard ceilings, warnings), `core/predict.py`, `core/scan_jobs.py` (warnings, continuation), `api/routers/{scan,github,jobs,settings}.py`, migration 7, `frontend/src/components/SpendNotices.jsx` and the scan page. Environment: `FMEA_KEY_OWNER`, `FMEA_PLATFORM_CEILING_*_USD` (README).
 
+### B-098 · Agent Decision Trace, Per-Agent Performance and Fixture Evals `[ ]` APPROVED 2026-12-06 — P1 (phases 1 and 2), P2 (phase 3), *ADR first (ADR-045)*
+
+**Why:** the engineer wants observability across the agents and their decisions, and the start of evals, to understand how each agent performs. Today: telemetry records each agent's time, tokens and errors (`core/telemetry.py`); a rule-based evaluator scores each agent per scan and `memory/eval_store.py` keeps those as JSON files with a drift check; the judge stage's verdicts are only in the scan result; nothing keeps what an agent decided (the raw and repaired model output, what the merge, cap and dedup dropped, the actuary's score before the validator changed it); B-026's harness scores whole scans by hand; replay (B-073) cannot say whether a new prompt or model is better. B-072 (in-run checks), B-067 (operator view) and B-068 (outcomes) each need part of this record.
+
+**Scope (engineer, 2026-12-06: in-product, OpenTelemetry-compatible shape, no external tool now; B-068 after phase 1):**
+- **Phase 1, trace:** one record per stage per scan (stage, model, provider, prompt-version digest, duration, tokens, cost, items in and out, repairs, truncation, items dropped with the reason) and a per-finding chain (created by which stage, actuary score, validator adjustment, floor or overrule, human adjustment, later outcome). Ids, counts, numbers and a closed set of reasons only: no source, prompt, model text or key. B-072's checks are produced from the same record and shown as warnings.
+- **Phase 2, evals:** rule scores and judge verdicts stored per scan with model and prompt version; a fixture eval runner that gives per-agent scores on labelled fixtures, reproducible under replay for everything after the model, and run live only under a spend ceiling (B-063/B-097) when a prompt or model changes, with a before/after delta per agent. The first fixtures are the synthetic chain repositories of B-079 (`tests/chain_fixtures.py`) and the seeded repositories of B-026; the pinned reference repository follows its B-073 recording.
+- **Phase 3, view:** an Agent performance page for administrators and security leads (per agent and model over time; warnings; eval scores; outcome rates from B-068 when they exist), and a "how this finding was produced" panel from the trace; shares its shell with B-067's operations page.
+
+**Acceptance criteria:**
+- [ ] ADR-045 accepted
+- [ ] Every stage of a scan writes one trace record with model, prompt digest, duration, tokens, cost, items in and out, repair count and truncation flag (test with a fake model)
+- [ ] Items dropped by merge, cap, dedup or rejection are listed with the reason (test)
+- [ ] A finding's chain shows the actuary's original score, the validator's adjustment and a later human adjustment, in order (test)
+- [ ] Traces and eval records contain no source, prompt, model text or key (test with planted secrets) and follow the retention ADR-045 sets
+- [ ] B-072's four warnings (repair, truncation, a cited line outside the file, a baseline factor) come from the same record (tests as in B-072)
+- [ ] Rule scores and judge verdicts persist per scan with model and prompt version and can be compared across versions (test)
+- [ ] The fixture eval runner gives per-agent scores that are identical on two replay runs and change when a fixture's recording changes (test)
+- [ ] The eval suite (ADR-032) passes with B-079's synthetic fixtures included; report in `docs/harness/B-098/` *(moved from B-079)*
+- [ ] A live eval run refuses to start without a spend ceiling and stops at it (test)
+- [ ] A prompt or model change shows a per-agent before/after delta (test on two recordings)
+- [ ] The Agent performance view shows per-agent trends and flags a drop, for administrators and security leads only (frontend and policy tests)
+
+**Order (lane R):** phase 1 with B-072, then phase 2, then B-068 (ADR first), then phase 3 with B-067. B-052's live model comparison uses the phase 2 runner and needs the engineer's keys and spend decision.
+
+---
+
 ### B-096 · Project Membership Screen `[ ]` APPROVED 2026-12-05 — P2 (after both lanes) — *follow-up from B-064*
 
 **Why:** B-064 adds project membership and its API (`/api/projects/{id}/members`) but no screen, so admins and project owners would manage members through the API alone.
@@ -916,7 +947,7 @@ B-036 phase 3 (land the open branch, then pause the two remaining criteria) · B
 - [x] A change to one file examines that file and its direct dependents only (test on a fixture repository) — `tests/test_b075_pr_fast_path.py::test_a_change_to_one_file_examines_that_file_and_its_direct_dependents_only`
 - [x] The fast path makes no controls, root-cause, SRE or validator calls (test with call counts) — `tests/test_b075_pr_fast_path.py::test_the_fast_path_makes_no_controls_root_cause_sre_or_validator_calls`
 - [x] The comment states the depth and what was skipped (test) — `tests/test_b075_pr_fast_path.py::test_the_comment_states_the_depth_and_what_was_skipped`
-- [ ] On the recorded repository with a one-file change, the check finishes within the budget set for it (measured with B-073 simulated latency, number agreed with the engineer)
+- [ ] On the recorded repository with a one-file change, the check finishes within **120 s** (budget agreed with the engineer 2026-12-06; measured with B-073 simulated latency; pending the B-073 recording of the pinned reference repository, B-059 session)
 
 **Built (2026-12-06), criterion 5 still open:** `run_fmea(depth="fast")` (surveyor, saboteur and actuary; placeholders for controls, root cause, the crypto model stage, remediation, validation, judge and linker), `core/pr_scope.py` (direct dependents from `core/code_index.py` call edges, at most 20, within the files the check fetched), the time budget (`Tracker` deadline in `core/budget.py`: no model call starts after it; per-project `time_budget_s`, migration 8; a request may lower it), `POST /api/pr-check` fields `depth` (default `fast`) and `time_budget_s`, and the comment's depth line and "Not examined by the model pass" list. The verdict rule and the B-093 floor and tripwire are unchanged. **Criterion 5 (the recorded repository, one-file change, the agreed number) is not proven:** the paid B-073 recording of the pinned repository does not exist yet, so it needs that recording and the engineer's number.
 
