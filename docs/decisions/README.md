@@ -58,4 +58,4 @@ is reversed, a new ADR supersedes it rather than editing the old one.
 | [ADR-043](ADR-043-scan-stage-checkpoints-and-resume.md) | Scan Stage Checkpoints and Resume | Accepted | 2026-12-06 |
 | [ADR-044](ADR-044-spend-limits-by-key-owner.md) | Spend Limits by Key Owner, Cost Prediction, Warnings and Continuing Budget-Stopped Scans | Accepted | 2026-12-06 |
 | [ADR-045](ADR-045-agent-decision-trace-and-fixture-evals.md) | Agent Decision Trace, Per-Agent Performance and Fixture Evals | Accepted | 2026-12-06 |
-| [ADR-046](ADR-046-outcome-signal-and-triage-acceptance.md) | Outcome Signal from Human Decisions and the Triage-Acceptance Metric | Draft | 2026-12-06 |
+| [ADR-046](ADR-046-outcome-signal-and-triage-acceptance.md) | Outcome Signal from Human Decisions and the Triage-Acceptance Metric | Accepted | 2026-12-06 |
